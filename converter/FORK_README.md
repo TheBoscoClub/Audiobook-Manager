@@ -53,6 +53,11 @@ This is a **casual personal fork** of [KrumpetPirate/AAXtoMP3](https://github.co
    - Issue: Used hardcoded `-activation_bytes` parameter which doesn't work for AAXC
    - Fix: Now uses `${decrypt_param}` which correctly handles both AAX and AAXC
 
+3. **Decryption keys never printed**
+   - Issue: The decoding banner printed the authcode (activation bytes) at any `--loglevel` above 0, and the debug
+     dump printed `auth_code`, `aaxc_key` and `aaxc_iv`
+   - Fix: The banner omits the authcode; the debug dump shows `<hidden>` for those three
+
 ### Opus Cover Art Embedding (v2.2)
 
 1. **Fixed cover art embedding for Opus files**

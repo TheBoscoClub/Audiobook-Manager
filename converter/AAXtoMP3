@@ -316,6 +316,10 @@ debug_vars() {
 
         for ((n = 0; n < ${#args[@]}; n++)); do
             eval val="\$${args[$n]}" # We save off the value of the var in question for ease of coding.
+            # Decryption keys never reach a log, even at debug level.
+            case "${args[$n]}" in
+                auth_code | aaxc_key | aaxc_iv) [[ -n "${val}" ]] && val="<hidden>" ;;
+            esac
 
             echo "$(printf "${fmt}" ${args[$n]} "${val}")"
         done
@@ -890,9 +894,10 @@ for aax_file; do
     mkdir -p "${output_directory}"
 
     if [ "$((${loglevel} > 0))" = "1" ]; then
-        # Fancy declaration of which book we are decoding.  Including the AUTHCODE.
+        # Fancy declaration of which book we are decoding. The authcode is a
+        # decryption key and is never printed.
         dashline="----------------------------------------------------"
-        log "$(printf '\n----Decoding---%s%s--%s--' "${title}" "${dashline:${#title}}" "${auth_code}")"
+        log "$(printf '\n----Decoding---%s%s--' "${title}" "${dashline:${#title}}")"
         log "Source: ${aax_file}"
     fi
 

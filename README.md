@@ -280,6 +280,8 @@ This project includes a **personal fork of [AAXtoMP3](https://github.com/Krumpet
 - Fixed `tmp_chapter_file: unbound variable` crash when chapter files are missing
 - Fixed cover extraction for AAXC files (was using hardcoded `-activation_bytes` instead of `${decrypt_param}`)
 - Made audible-cli chapter/cover files optional instead of required
+- Never prints decryption keys: the decoding banner no longer shows the authcode, and the debug dump hides
+  `auth_code`, `aaxc_key` and `aaxc_iv`
 
 **New Features:**
 

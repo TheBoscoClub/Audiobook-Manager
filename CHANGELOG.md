@@ -134,6 +134,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **New books downloaded as `.aax` were never converted**: since 2026-10-17 Audible refuses `.aaxc` licences for this
+  account (`CustomerThrottled`), so the downloader falls back to `.aax`, which nothing converted
+  - The converter rebuilt its queue only for a new `*.aaxc`; `queue_needs_rebuild` now wakes for `.aaxc`, `.aax` and
+    `.aa`, empty queue or not
+  - `.aax`/`.aa` need the account's activation bytes: the converter asks audible-cli (`activation-bytes`) once per
+    batch that holds such files, keeps the value in memory only and passes it as `--authcode`; when it cannot get
+    them it logs one error with a count and leaves those files for the next scan
+  - A source that fails to convert waits 24 hours before the next try (marker in
+    `${AUDIOBOOKS_VAR_DIR}/conversion-retry/`), so a file that can never convert does not run every scan
+  - `build-conversion-queue` derives titles from `.aax` names too (drops `.aax` and `-LC_128_44100_stereo`), so the
+    word-set match no longer misses an already converted `.aax` and queues it again
+  - `convert_file` and the helpers moved to `scripts/convert-helpers.sh`, sourced by the converter, so they are tested
+    on their own (bd `Audiobook-Manager-xpql`)
 - **`audiobook-user` crashed on every subcommand**: `library/auth/cli.py` put only the install root on `sys.path`, so
   its audit module could not import `common_utils` and the command died with `ImportError` before parsing arguments;
   `library/` is now on the path too (bd `Audiobook-Manager-b0my.5`)
@@ -162,6 +175,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **AAXtoMP3 never prints decryption keys**: the decoding banner printed the activation bytes (`auth_code`) whenever
+  `--loglevel` was above `0`, and the debug dump printed `auth_code`, `aaxc_key` and `aaxc_iv`; the banner no longer
+  carries the value and the dump shows `<hidden>` (bd `Audiobook-Manager-xpql`)
 - **WebSocket tunnel no longer forwards client address headers**: `proxy_server.py` copied a tunnelled request's
   headers to the API unchanged, so a network client adding `Upgrade: websocket` (with or without a forged
   `X-Real-IP` / `X-Forwarded-For`) was treated as localhost by `@localhost_only` and `@admin_or_localhost` routes; the

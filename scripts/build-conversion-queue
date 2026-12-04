@@ -210,12 +210,12 @@ build_converted_asin_index() {
     # Output ASINs whose normalized titles are in the library
     : >"$backfill_file"
     while IFS= read -r aaxc_file; do
-        bn=$(basename "$aaxc_file" .aaxc)
+        bn=$(strip_source_extension "$(basename "$aaxc_file")")
         # Check if file has ASIN prefix (10 alphanumeric before underscore)
         if [[ "$bn" =~ ^([A-Z0-9]{10})_ ]]; then
             asin="${BASH_REMATCH[1]}"
             # Extract and normalize title
-            title=$(echo "$bn" | sed -E 's/^[A-Z0-9]{10}_//' | sed -E 's/-AAX_[0-9]+_[0-9]+$//' | tr '_' ' ')
+            title=$(echo "$bn" | sed -E 's/^[A-Z0-9]{10}_//' | strip_format_suffix | tr '_' ' ')
             normalized=$(normalize_title "$title")
             # Check if this normalized title is in the library
             if grep -qFx "$normalized" "$lib_titles_file" 2>/dev/null; then
@@ -272,7 +272,8 @@ build_source_asin_index() {
             count=$((count + 1))
         else
             # Non-ASIN file - use filename hash as identifier
-            local bn=$(basename "$aaxc_file" .aaxc)
+            local bn
+            bn=$(strip_source_extension "$(basename "$aaxc_file")")
             echo "NOASIN_${bn}|${aaxc_file}" >>"$temp_file"
             count=$((count + 1))
         fi
@@ -426,13 +427,27 @@ find_matching_converted() {
 }
 
 # Extract title from source filename (for fallback matching)
+# Drops the extension (.aaxc/.aax/.aa/.m4b), the ASIN prefix (B002UZJTXM_) and
+# the format suffix: -AAX_22_64 on .aaxc downloads, -LC_128_44100_stereo on .aax
 get_filename_title() {
-    local file="$1"
-    local bn=$(basename "$file")
+    local bn
+    bn=$(strip_source_extension "$(basename "$1")")
+    echo "$bn" | sed -E 's/^[A-Z0-9]{10}_//' | strip_format_suffix | tr '_' ' '
+}
+
+# strip_source_extension NAME: NAME without a source-file extension
+strip_source_extension() {
+    local bn="$1"
     bn="${bn%.aaxc}"
+    bn="${bn%.aax}"
+    bn="${bn%.aa}"
     bn="${bn%.m4b}"
-    # Remove ASIN prefix (e.g., B002UZJTXM_) and AAX suffix (e.g., -AAX_22_64)
-    echo "$bn" | sed -E 's/^[A-Z0-9]{10}_//' | sed -E 's/-AAX_[0-9]+_[0-9]+$//' | tr '_' ' '
+    echo "$bn"
+}
+
+# strip_format_suffix: stdin filter removing the audible-cli format suffix
+strip_format_suffix() {
+    sed -E 's/-(AAX_[0-9]+_[0-9]+|LC_[0-9]+_[0-9]+_(stereo|mono))$//'
 }
 
 # Load checksum duplicate map to skip duplicate source files
@@ -531,7 +546,7 @@ build_queue() {
             # Non-ASIN file: use title matching with prefix support
             local title="${asin_or_id#NOASIN_}"
             # Remove AAX suffix and convert underscores to spaces
-            title=$(echo "$title" | sed -E 's/-AAX_[0-9]+_[0-9]+$//' | tr '_' ' ')
+            title=$(echo "$title" | strip_format_suffix | tr '_' ' ')
             local normalized=$(normalize_title "$title")
 
             # Try exact match first
@@ -611,10 +626,8 @@ build_queue() {
             else
                 # ASIN not matched - try title fallback
                 # This catches same-book-different-ASIN scenarios (re-releases, regional variants)
-                local bn=$(basename "$path")
-                bn="${bn%.aaxc}"
-                bn="${bn%.m4b}"
-                local title=$(echo "$bn" | sed -E 's/^[A-Z0-9]{10}_//' | sed -E 's/-AAX_[0-9]+_[0-9]+$//' | tr '_' ' ')
+                local title
+                title=$(get_filename_title "$path")
                 local normalized=$(normalize_title "$title")
 
                 local title_matched=false

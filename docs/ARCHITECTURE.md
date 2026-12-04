@@ -1666,7 +1666,7 @@ All scripts are located in `scripts/` and installed to `/opt/audiobooks/scripts/
 | Script | Purpose | Service |
 |--------|---------|---------|
 | `download-new-audiobooks` | Downloads new purchases from Audible | audiobook-downloader |
-| `convert-audiobooks-opus-parallel` | Parallel AAXC→Opus conversion | audiobook-converter |
+| `convert-audiobooks-opus-parallel` | Parallel AAXC/AAX→Opus conversion; `.aax` decrypted with activation bytes fetched from audible-cli per batch (memory only); failed sources wait 24 h (`convert-helpers.sh`) | audiobook-converter |
 | `move-staged-audiobooks` | Moves completed conversions to Library | audiobook-mover |
 
 ### Service Control Scripts

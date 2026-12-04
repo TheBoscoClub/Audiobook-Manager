@@ -32,6 +32,7 @@ DOWNLOADER_LOCK="$AUDIOBOOKS_DOWNLOADER_LOCK"
 PARALLEL_JOBS="$AUDIOBOOKS_PARALLEL_JOBS"
 SLEEP_INTERVAL="${AUDIOBOOKS_SCAN_INTERVAL:-300}"
 TMPFS_MAX_USAGE="${AUDIOBOOKS_TMPFS_THRESHOLD:-85}"
+AUDIBLE_CMD="$AUDIOBOOKS_AUDIBLE_CMD"
 
 mkdir -p "$OUTPUT_DIR" "$LOG_DIR"
 
@@ -89,107 +90,20 @@ echo "Library: $LIBRARY_DIR"
 echo "Scan interval: ${SLEEP_INTERVAL}s when idle"
 echo ""
 
-# Function to convert a single file
-# Only processes DRM-encrypted formats (AAXC/AAX) that need decryption.
-# Playable formats (MP3, M4A, OGG, etc.) are already excluded by the queue builder
-# and should NOT be converted — the player handles them natively.
-convert_file() {
-    local SOURCE_FILE="$1"
-    local BASENAME
+# convert_file and the queue/retry/activation-byte helpers live in
+# convert-helpers.sh (sourced, no config of its own) so they can be tested.
+# shellcheck source=scripts/convert-helpers.sh
+source "${SCRIPT_DIR}/convert-helpers.sh"
 
-    # Only convert DRM-encrypted formats — skip anything playable as-is
-    case "$SOURCE_FILE" in
-        *.aaxc) BASENAME=$(basename "$SOURCE_FILE" .aaxc) ;;
-        *.aax) BASENAME=$(basename "$SOURCE_FILE" .aax) ;;
-        *.aa) BASENAME=$(basename "$SOURCE_FILE" .aa) ;;
-        *)
-            echo -e "${YELLOW}⊘ SKIP${NC}: $(basename "$SOURCE_FILE") (playable format, no conversion needed)"
-            return 0
-            ;;
-    esac
-    local LOG_FILE="$LOG_DIR/conversion_${BASENAME}.log"
-
-    # Check if source file still exists (queue might be stale)
-    if [[ ! -f "$SOURCE_FILE" ]]; then
-        echo -e "${YELLOW}⊘ SKIP${NC}: $BASENAME (source file missing)"
-        return 0
-    fi
-
-    # Check if file is still being downloaded (modified in last 2 minutes)
-    if find "$SOURCE_FILE" -mmin -2 2>/dev/null | grep -q .; then
-        echo -e "${YELLOW}⊘ SKIP${NC}: $BASENAME (still downloading - modified recently)"
-        return 0
-    fi
-
-    # Also check file size stability (file should not be growing)
-    local SIZE1=$(stat -c%s "$SOURCE_FILE" 2>/dev/null)
-    sleep 2
-    local SIZE2=$(stat -c%s "$SOURCE_FILE" 2>/dev/null)
-    if [ "$SIZE1" != "$SIZE2" ]; then
-        echo -e "${YELLOW}⊘ SKIP${NC}: $BASENAME (file size changing - download in progress)"
-        return 0
-    fi
-
-    echo -e "${CYAN}▶ START${NC}: $BASENAME"
-
-    # Record start time for finding newly created output files
-    local START_TIME=$(date +%s)
-
-    # Get converter directory
-    local CONVERTER_DIR=$(dirname "$CONVERTER_PATH")
-
-    # AAXC/AAX files: use AAXtoMP3 with audible-cli data for DRM decryption
-    # shellcheck disable=SC2164,SC2016 # SC2164: cd failure handled by && chain; SC2016: $artist/$title are AAXtoMP3 template vars, not shell vars
-    if cd "$CONVERTER_DIR" \
-        && ionice -c2 -n0 bash "$(basename "$CONVERTER_PATH")" --opus --single --level "$OPUS_LEVEL" \
-            --use-audible-cli-data \
-            --target_dir "$OUTPUT_DIR" \
-            -D '$artist/$title' \
-            --loglevel 0 \
-            "$SOURCE_FILE" >"$LOG_FILE" 2>&1; then
-
-        # Find newly created opus file (AAXtoMP3 renames to actual book title)
-        # Look for .opus files created after conversion started, excluding cover files
-        local OUTPUT_FILE=$(find "$OUTPUT_DIR" -name "*.opus" -type f ! -name "*.cover.opus" -newermt "@$START_TIME" 2>/dev/null | head -1)
-        if [ -n "$OUTPUT_FILE" ]; then
-            local FILE_SIZE=$(stat -c%s "$OUTPUT_FILE" 2>/dev/null || echo "0")
-
-            # Check if file is larger than 100KB (minimum valid audiobook size)
-            if [ "$FILE_SIZE" -lt 102400 ]; then
-                echo -e "${RED}✗ CORRUPT${NC}: $BASENAME (output only ${FILE_SIZE} bytes - removing)"
-                rm -f "${OUTPUT_FILE:?}"
-
-                # Also check if source AAXC is corrupted
-                local SOURCE_SIZE=$(stat -c%s "$SOURCE_FILE" 2>/dev/null || echo "0")
-                if [ "$SOURCE_SIZE" -lt 102400 ]; then
-                    echo -e "${RED}  Source file also corrupted (${SOURCE_SIZE} bytes)${NC}"
-                    echo "[$(date '+%Y-%m-%d %H:%M:%S')] CORRUPTED SOURCE: $SOURCE_FILE (${SOURCE_SIZE} bytes)" >>"$LOG_DIR/corrupted_sources.log"
-                fi
-                return 1
-            fi
-
-            local SIZE=$(du -h "$OUTPUT_FILE" 2>/dev/null | cut -f1)
-            echo -e "${GREEN}✓ DONE${NC}: $BASENAME ($SIZE)"
-
-            # Update indexes immediately (real-time tracking)
-            if [[ -n "$QUEUE_BUILDER" ]] && [[ -x "$QUEUE_BUILDER" ]]; then
-                "$QUEUE_BUILDER" --quick-update "$SOURCE_FILE" "$OUTPUT_FILE" 2>/dev/null || true
-            fi
-        else
-            echo -e "${RED}✗ FAIL${NC}: $BASENAME (output file not found)"
-            return 1
-        fi
-    else
-        echo -e "${RED}✗ FAIL${NC}: $BASENAME (see $LOG_FILE)"
-        return 1
-    fi
-}
+# Failure markers: a source that failed to convert waits a day before the next try
+CONVERSION_RETRY_DIR="${AUDIOBOOKS_VAR_DIR}/conversion-retry"
 
 # Define queue builder path for export (used by convert_file for real-time index updates)
 QUEUE_BUILDER="${AUDIOBOOKS_HOME:-/opt/audiobooks}/scripts/build-conversion-queue"
 
-export -f convert_file check_tmpfs_space
-export OUTPUT_DIR CONVERTER_PATH LOG_DIR OPUS_LEVEL LIBRARY_DIR QUEUE_BUILDER
+export -f convert_file check_tmpfs_space needs_activation_bytes _failure_marker \
+    _record_conversion_failure _clear_conversion_failure
+export OUTPUT_DIR CONVERTER_PATH LOG_DIR OPUS_LEVEL LIBRARY_DIR QUEUE_BUILDER CONVERSION_RETRY_DIR
 export RED GREEN YELLOW CYAN NC DOWNLOADER_LOCK TMPFS_MAX_USAGE
 
 # Continuous loop - keep scanning for new files
@@ -217,15 +131,9 @@ while true; do
     # Rebuild queue if missing OR if new source files appeared since last rebuild
     # NOTE: Empty queue is valid (all files converted) - don't rebuild just for staleness
     REBUILD_QUEUE=false
-    if [[ ! -f "$QUEUE_FILE" ]]; then
-        log "Queue file missing - rebuilding..."
+    if queue_needs_rebuild "$SOURCES_DIR" "$QUEUE_FILE"; then
+        log "Queue missing or new source files detected - rebuilding queue..."
         REBUILD_QUEUE=true
-    elif [[ ! -s "$QUEUE_FILE" ]]; then
-        # Queue exists but empty - only rebuild if new source files appeared
-        if [[ -n "$(find "$SOURCES_DIR" -name "*.aaxc" -type f -newer "$QUEUE_FILE" 2>/dev/null | head -1)" ]]; then
-            log "New source files detected - rebuilding queue..."
-            REBUILD_QUEUE=true
-        fi
     fi
 
     if $REBUILD_QUEUE && [[ -x "$QUEUE_BUILDER" ]]; then
@@ -233,11 +141,28 @@ while true; do
         "$QUEUE_BUILDER" --rebuild >/dev/null 2>&1
     fi
 
-    # Read queue (files that need conversion)
+    # Read queue (files that need conversion), minus sources still held back
+    # after a recent failure
+    AAXC_FILES=""
     if [[ -f "$QUEUE_FILE" ]] && [[ -s "$QUEUE_FILE" ]]; then
-        AAXC_FILES=$(cat "$QUEUE_FILE")
-    else
-        AAXC_FILES=""
+        AAXC_FILES=$(filter_due_sources <"$QUEUE_FILE")
+        HELD=$(($(grep -c . "$QUEUE_FILE") - $(printf '%s' "$AAXC_FILES" | grep -c .)))
+        [[ "$HELD" -gt 0 ]] && log "$HELD queued file(s) held back after a recent failed conversion"
+    fi
+
+    # .aax/.aa sources need the account's activation bytes. audible-cli derives
+    # them from the account it is signed in to; they stay in this process's
+    # memory and are never written to a file or a log.
+    unset AUDIOBOOKS_AAX_AUTHCODE
+    if [[ -n "$AAXC_FILES" ]] && printf '%s\n' "$AAXC_FILES" | grep -qE '\.aax?$'; then
+        if AUDIOBOOKS_AAX_AUTHCODE=$(fetch_activation_bytes "$AUDIBLE_CMD"); then
+            export AUDIOBOOKS_AAX_AUTHCODE
+        else
+            unset AUDIOBOOKS_AAX_AUTHCODE
+            SKIPPED_AAX=$(printf '%s\n' "$AAXC_FILES" | grep -cE '\.aax?$')
+            log "ERROR: could not get activation bytes from audible-cli ($AUDIBLE_CMD activation-bytes); $SKIPPED_AAX .aax file(s) left for the next scan"
+            AAXC_FILES=$(printf '%s\n' "$AAXC_FILES" | drop_activation_sources)
+        fi
     fi
 
     if [ -z "$AAXC_FILES" ]; then
