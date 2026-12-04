@@ -19,6 +19,14 @@ else
     exit 1
 fi
 
+# Retry/backoff helper (sits beside this script, in the project and when installed)
+if [[ -f "${SCRIPT_DIR}/download-retry-lib.sh" ]]; then
+    source "${SCRIPT_DIR}/download-retry-lib.sh"
+else
+    echo "ERROR: Cannot find download-retry-lib.sh" >&2
+    exit 1
+fi
+
 # Configuration
 DOWNLOAD_DIR="$AUDIOBOOKS_SOURCES"
 LIBRARY_DIR="$AUDIOBOOKS_LIBRARY"
@@ -26,7 +34,9 @@ LOG_DIR="$AUDIOBOOKS_LOGS"
 LOG_FILE="${LOG_DIR}/audiobook_downloader.log"
 LOCK_FILE="$AUDIOBOOKS_RUN_DIR/downloader.lock"
 TEMP_DIR="$AUDIOBOOKS_RUN_DIR/download-temp"
-SKIP_LIST="$AUDIOBOOKS_VAR_DIR/audiobook-skip-list.txt"
+OLD_SKIP_LIST="$AUDIOBOOKS_VAR_DIR/audiobook-skip-list.txt" # legacy flat ban list, migrated once
+RETRY_STATE="$AUDIOBOOKS_VAR_DIR/audiobook-download-retry.tsv"
+RETRY_STAMP="$AUDIOBOOKS_VAR_DIR/audiobook-download-retry.stamp"
 AUDIBLE_CMD="$AUDIOBOOKS_AUDIBLE_CMD"
 DOWNLOAD_DELAY="$AUDIOBOOKS_DOWNLOAD_DELAY"
 TMPFS_MAX_USAGE="$AUDIOBOOKS_TMPFS_THRESHOLD"
@@ -38,7 +48,7 @@ YELLOW='\033[1;33m'
 RED='\033[0;31m'
 NC='\033[0m'
 
-mkdir -p "$LOG_DIR" "$TEMP_DIR" "$(dirname "$LOCK_FILE")" "$(dirname "$SKIP_LIST")"
+mkdir -p "$LOG_DIR" "$TEMP_DIR" "$(dirname "$LOCK_FILE")" "$(dirname "$RETRY_STATE")"
 
 log() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" | tee -a "$LOG_FILE"
@@ -182,25 +192,26 @@ sort -u "$TEMP_DIR/downloaded_asins.txt" -o "$TEMP_DIR/downloaded_asins.txt"
 DOWNLOADED_COUNT=$(wc -l <"$TEMP_DIR/downloaded_asins.txt")
 log "Already downloaded: $DOWNLOADED_COUNT audiobooks"
 
-# Load permanent skip list
-touch "$SKIP_LIST"
-
 # Find ASINs not yet downloaded
 comm -23 "$TEMP_DIR/library_asins.txt" "$TEMP_DIR/downloaded_asins.txt" >"$TEMP_DIR/temp_new.txt"
 PENDING_COUNT=$(wc -l <"$TEMP_DIR/temp_new.txt")
 
-# Filter out books in skip list
-comm -23 "$TEMP_DIR/temp_new.txt" <(sort "$SKIP_LIST") >"$TEMP_DIR/new_asins.txt"
-
-SKIP_COUNT=$(wc -l <"$SKIP_LIST")
-FILTERED_COUNT=$((PENDING_COUNT - $(wc -l <"$TEMP_DIR/new_asins.txt")))
-
-if [ "$SKIP_COUNT" -gt 0 ]; then
-    log "Skip list contains $SKIP_COUNT non-downloadable books"
-    if [ "$FILTERED_COUNT" -gt 0 ]; then
-        log "Filtered out $FILTERED_COUNT books from skip list this run"
-    fi
+# Books Audible refused are retried with backoff, never banned (bd Audiobook-Manager-817n)
+RUN_START=$(date +%s)
+if [[ -f "$OLD_SKIP_LIST" && ! -e "$RETRY_STATE" ]]; then
+    dr_migrate "$OLD_SKIP_LIST" "$RETRY_STATE" "$RUN_START" \
+        && log "Migrated old skip list to retry state ($(wc -l <"$RETRY_STATE") books); old file kept as ${OLD_SKIP_LIST}.migrated"
 fi
+dr_prune "$RETRY_STATE" "$TEMP_DIR/temp_new.txt"
+RETRY_STATS=$(dr_stats "$RETRY_STATE" "$TEMP_DIR/temp_new.txt" "$RUN_START")
+dr_select "$TEMP_DIR/temp_new.txt" "$RETRY_STATE" "$RETRY_STAMP" "$RUN_START" >"$TEMP_DIR/selected.tsv"
+cut -f1 "$TEMP_DIR/selected.tsv" >"$TEMP_DIR/new_asins.txt"
+RETRY_COUNT=$(grep -c "$(printf '\tretry$')" "$TEMP_DIR/selected.tsv")
+[[ "$RETRY_COUNT" -gt 0 ]] && dr_stamp_batch "$RETRY_STAMP" "$RUN_START"
+
+RETRY_NEXT=${RETRY_STATS##*next_due=}
+[[ "$RETRY_NEXT" =~ ^[0-9]+$ ]] && RETRY_NEXT=$(date -d "@$RETRY_NEXT" '+%Y-%m-%d %H:%M:%S')
+log "Retry state: ${RETRY_STATS%% next_due=*}, retried this run=$RETRY_COUNT, next due=$RETRY_NEXT"
 
 NEW_COUNT=$(wc -l <"$TEMP_DIR/new_asins.txt")
 
@@ -235,6 +246,8 @@ while IFS=$'\t' read -r ASIN; do
     PERCENT=$((CURRENT * 100 / NEW_COUNT))
     notify "Downloading Audiobooks" "[$CURRENT/$NEW_COUNT] $DISPLAY_TITLE" "emblem-downloads"
 
+    LOG_START=$(wc -l <"$LOG_FILE")
+
     # Download using AAXC format
     "$AUDIBLE_CMD" download \
         --aaxc \
@@ -250,6 +263,7 @@ while IFS=$'\t' read -r ASIN; do
         echo "[$(date '+%Y-%m-%d %H:%M:%S')] ✓ Downloaded: $DISPLAY_TITLE" >>"$LOG_FILE"
         echo -e "${GREEN}✓ Downloaded:${NC} $DISPLAY_TITLE"
         generate_source_checksum "$DOWNLOADED_FILE"
+        dr_record_success "$RETRY_STATE" "$ASIN"
         ((SUCCESS++))
     else
         # Try AAX fallback
@@ -267,6 +281,7 @@ while IFS=$'\t' read -r ASIN; do
             echo "[$(date '+%Y-%m-%d %H:%M:%S')] ✓ Downloaded (AAX fallback): $DISPLAY_TITLE" >>"$LOG_FILE"
             echo -e "${GREEN}✓ Downloaded (AAX):${NC} $DISPLAY_TITLE"
             generate_source_checksum "$DOWNLOADED_FILE"
+            dr_record_success "$RETRY_STATE" "$ASIN"
             ((SUCCESS++))
         fi
 
@@ -275,8 +290,7 @@ while IFS=$'\t' read -r ASIN; do
             echo "[$(date '+%Y-%m-%d %H:%M:%S')] ✗ Failed (not downloadable): $DISPLAY_TITLE" >>"$LOG_FILE"
             echo -e "${RED}✗ Failed (not downloadable):${NC} $DISPLAY_TITLE"
             ((FAILED++))
-            echo "$ASIN" >>"$SKIP_LIST"
-            sort -u "$SKIP_LIST" -o "$SKIP_LIST"
+            dr_record_failure "$RETRY_STATE" "$ASIN" "$(date +%s)" "$(dr_reason_from_log "$LOG_FILE" "$LOG_START")"
         fi
     fi
 
@@ -299,4 +313,4 @@ fi
 # Cleanup
 rm -f "${TEMP_DIR:?}/library.tsv" "${TEMP_DIR:?}/library_asins.txt" \
     "${TEMP_DIR:?}/downloaded_asins.txt" "${TEMP_DIR:?}/new_asins.txt" \
-    "${TEMP_DIR:?}/temp_new.txt"
+    "${TEMP_DIR:?}/temp_new.txt" "${TEMP_DIR:?}/selected.tsv"

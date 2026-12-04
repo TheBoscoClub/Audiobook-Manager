@@ -147,6 +147,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     word-set match no longer misses an already converted `.aax` and queues it again
   - `convert_file` and the helpers moved to `scripts/convert-helpers.sh`, sourced by the converter, so they are tested
     on their own (bd `Audiobook-Manager-xpql`)
+- **A book Audible refused was banned forever after one failed attempt**: `download-new-audiobooks` appended the ASIN to
+  `audiobook-skip-list.txt` and never tried it again, although Audible's refusals are often temporary (throttling,
+  outage); owned books stayed stranded
+  - Each failed book is now one row of `${AUDIOBOOKS_VAR_DIR}/audiobook-download-retry.tsv` (ASIN, failure count, last
+    attempt, last reason such as `LicenseDenied`) and becomes due again 1 day after its last attempt, doubling per
+    consecutive failure up to 30 days; a successful download removes the row
+  - At most 2 retries per run and one retry batch per day, so a backlog cannot burst Audible's throttle; books that never
+    failed are not capped
+  - The first run imports the old skip list as due-now failures and renames it to `audiobook-skip-list.txt.migrated`
+  - Each run logs how many books are waiting, how many are due, how many were retried and the next due time
+  - The decision logic is in `scripts/download-retry-lib.sh`, installed beside the downloader (bd `Audiobook-Manager-817n`)
 - **`audiobook-user` crashed on every subcommand**: `library/auth/cli.py` put only the install root on `sys.path`, so
   its audit module could not import `common_utils` and the command died with `ImportError` before parsing arguments;
   `library/` is now on the path too (bd `Audiobook-Manager-b0my.5`)
