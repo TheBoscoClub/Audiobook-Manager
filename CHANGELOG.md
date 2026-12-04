@@ -186,6 +186,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **web-v2 lint dependencies past two advisories**: `minimatch` override raised `11.0.1` → `11.0.10` (quadratic
+  pattern compile, GHSA-cf2h-pxjq-68xw, Dependabot #14; `escape()` mismatch, GHSA-c859-jr93-m5j4) and `cross-spawn`
+  `7.0.6` → `7.1.2` (Windows argument injection, GHSA-ghv9-86vm-4v8m and others) — dev-only, used by ESLint; lint
+  output identical on the same files
 - **AAXtoMP3 never prints decryption keys**: the decoding banner printed the activation bytes (`auth_code`) whenever
   `--loglevel` was above `0`, and the debug dump printed `auth_code`, `aaxc_key` and `aaxc_iv`; the banner no longer
   carries the value and the dump shows `<hidden>` (bd `Audiobook-Manager-xpql`)
