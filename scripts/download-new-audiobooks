@@ -7,7 +7,9 @@
 # =============================================================================
 
 # Load configuration
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The real file's directory: services start this through a /usr/local/bin
+# symlink, and the helpers it sources sit beside the real file
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 if [[ -f "${SCRIPT_DIR}/../lib/audiobook-config.sh" ]]; then
     source "${SCRIPT_DIR}/../lib/audiobook-config.sh"
 elif [[ -f "/opt/audiobooks/lib/audiobook-config.sh" ]]; then

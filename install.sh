@@ -2563,6 +2563,11 @@ EOF
                     download-new-audiobooks)
                         target_name="audiobook-download"
                         ;;
+                    convert-helpers.sh | download-retry-lib.sh)
+                        # Sourced by audiobook-convert / audiobook-download from
+                        # beside their real file: keep the name they look for
+                        target_name="$script_name"
+                        ;;
                     audiobook-save-staging)
                         target_name="audiobook-save-staging"
                         ;;
