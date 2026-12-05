@@ -191,6 +191,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Docker `openssl` pin advanced to the current Trixie security level**: `Docker Build Check` failed because
+  Debian replaced `3.5.7-1~deb13u3`; pinned `3.5.10-1~deb13u1`, re-captured against the digest in `FROM` (the other
+  five pins are current). Verified by building the full image as CI does — `openssl version` reports 3.5.10
 - **web-v2 lint dependencies past two advisories**: `minimatch` override raised `11.0.1` → `11.0.10` (quadratic
   pattern compile, GHSA-cf2h-pxjq-68xw, Dependabot #14; `escape()` mismatch, GHSA-c859-jr93-m5j4) and `cross-spawn`
   `7.0.6` → `7.1.2` (Windows argument injection, GHSA-ghv9-86vm-4v8m and others) — dev-only, used by ESLint; lint
