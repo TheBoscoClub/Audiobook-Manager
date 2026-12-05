@@ -317,6 +317,36 @@ build_converted_index() {
 
     local count=$(wc -l <"$index_file")
     log "Converted index: $count unique titles"
+    build_main_title_index
+}
+
+# Main titles of converted books: the part of the title before the first ":"
+# or " - " ("Blue Belle: A Burke Novel #3" -> "blue belle"), normalized, kept
+# only when it is two words or more (one word, "Dune", would match "Dune
+# Messiah"). It must be split before normalize_title, which drops the colon.
+build_main_title_index() {
+    local index_file="$INDEX_DIR/converted_main.idx"
+    local temp_file="$INDEX_DIR/converted_main.idx.tmp"
+    local bn main normalized
+    : >"$temp_file"
+    while read -r opus_file; do
+        bn=$(basename "$opus_file" .opus)
+        main="${bn%%:*}"
+        main="${main%% - *}"
+        normalized=$(normalize_title "$main")
+        [[ "$normalized" == *" "* ]] && echo "$normalized" >>"$temp_file"
+    done < <(find "$LIBRARY_DIR" "$STAGING_DIR" -name "*.opus" -type f ! -name "*.cover.opus" 2>/dev/null)
+    sort -u "$temp_file" >"$index_file"
+    rm -f "${temp_file:?}"
+}
+
+# matches_main_title TITLE: exit 0 when TITLE (normalized) is a converted book's
+# whole main title, or starts with one followed by more words. Two shared
+# leading words alone ("end of", "collected stories") never make a match.
+matches_main_title() {
+    local title="$1" index_file="$INDEX_DIR/converted_main.idx"
+    [[ -s "$index_file" ]] || return 1
+    awk -v t="$title" '$0 == t || index(t, $0 " ") == 1 { found = 1; exit } END { exit !found }' "$index_file"
 }
 
 # Extract first N significant words from a title (for fuzzy matching)
@@ -581,18 +611,12 @@ build_queue() {
                         fi
                     done < <(grep "^${normalized%% *}" "$converted_title_idx")
                 fi
-                # Try 2-word prefix match as last resort
-                if ! $found; then
-                    local src_prefix2=$(get_title_prefix "$normalized" 2)
-                    while IFS= read -r conv_title; do
-                        local conv_prefix2=$(get_title_prefix "$conv_title" 2)
-                        if [[ "$src_prefix2" == "$conv_prefix2" ]]; then
-                            matched_title=$((matched_title + 1))
-                            log "  2-word prefix match (no ASIN): $src_prefix2"
-                            found=true
-                            break
-                        fi
-                    done < <(grep "^${normalized%% *}" "$converted_title_idx")
+                # Main-title match: the converted book's whole main title
+                # starts this title (same book, another subtitle)
+                if ! $found && matches_main_title "$normalized"; then
+                    matched_title=$((matched_title + 1))
+                    log "  Main-title match (no ASIN): $normalized"
+                    found=true
                 fi
                 # Try word-set match: same words, different order
                 # Handles cases like "Bill Bryson's Appliance... Ep.1: Title" vs "Ep.1: Title (Bill Bryson's...)"
@@ -657,19 +681,11 @@ build_queue() {
                         fi
                     done <"$converted_title_idx"
                 fi
-                # N-word prefix match: first 2-3 significant words match
-                if ! $title_matched; then
-                    local src_prefix=$(get_title_prefix "$normalized" 2)
-                    if [[ -n "$src_prefix" ]]; then
-                        while IFS= read -r conv_title; do
-                            local conv_prefix=$(get_title_prefix "$conv_title" 2)
-                            if [[ "$src_prefix" == "$conv_prefix" ]]; then
-                                title_matched=true
-                                log "  2-word prefix match (ASIN fallback): $src_prefix"
-                                break
-                            fi
-                        done <"$converted_title_idx"
-                    fi
+                # Main-title match: the converted book's whole main title
+                # starts this title (same book, another subtitle)
+                if ! $title_matched && matches_main_title "$normalized"; then
+                    title_matched=true
+                    log "  Main-title match (ASIN fallback): $normalized"
                 fi
                 # Word-set match: same words, different order
                 if ! $title_matched; then

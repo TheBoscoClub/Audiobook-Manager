@@ -145,6 +145,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `${AUDIOBOOKS_VAR_DIR}/conversion-retry/`), so a file that can never convert does not run every scan
   - `build-conversion-queue` derives titles from `.aax` names too (drops `.aax` and `-LC_128_44100_stereo`), so the
     word-set match no longer misses an already converted `.aax` and queues it again
+  - The title fallback no longer calls two books the same because their first two words match: *The End of
+    Everything* was skipped as *End of Watch*, a Philip K. Dick collection as *Collected Stories of William Faulkner*;
+    the rule now needs a converted book's whole main title (before `:` or ` - `, two words or more) to start the new
+    title (`converted_main.idx`), which still matches the same book under another subtitle
   - `convert_file` and the helpers moved to `scripts/convert-helpers.sh`, sourced by the converter, so they are tested
     on their own (bd `Audiobook-Manager-xpql`)
 - **A book Audible refused was banned forever after one failed attempt**: `download-new-audiobooks` appended the ASIN to

@@ -91,3 +91,34 @@ def test_converted_aax_matches_by_word_set(tmp_path):
         ["Episode One Lanterns (Harbour Tales)"],
     )
     assert queued == [], "format suffix words must not defeat the word-set match"
+
+
+# --- Title fallback must not call two books the same on two shared words ------
+# Seen in production 2026-12-04: "The End of Everything" was skipped because the
+# library holds "End of Watch: A Novel", and a Philip K. Dick collection because
+# it holds "Collected Stories of William Faulkner". The same book under another
+# subtitle still matches on the library title's whole main title.
+
+
+def test_two_shared_words_do_not_make_two_books_the_same(tmp_path):
+    queued = build_queue(
+        tmp_path,
+        [
+            "B0TEST0010_The_End_of_Everything_A_Novel-LC_128_44100_stereo.aax",
+            "B0TEST0011_The_Collected_Stories_of_Philip_K._Dick_Volume_4-LC_128_44100_stereo.aax",
+        ],
+        ["End of Watch: A Novel", "Collected Stories of William Faulkner"],
+    )
+    assert sorted(queued) == [
+        "B0TEST0010_The_End_of_Everything_A_Novel-LC_128_44100_stereo.aax",
+        "B0TEST0011_The_Collected_Stories_of_Philip_K._Dick_Volume_4-LC_128_44100_stereo.aax",
+    ]
+
+
+def test_same_book_with_another_subtitle_still_matches(tmp_path):
+    queued = build_queue(
+        tmp_path,
+        ["B0TEST0012_Blue_Belle_Burke_Book_3-AAX_22_64.aaxc"],
+        ["Blue Belle: A Burke Novel #3"],
+    )
+    assert queued == [], "a converted book under another subtitle must not convert again"
