@@ -153,8 +153,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Each failed book is now one row of `${AUDIOBOOKS_VAR_DIR}/audiobook-download-retry.tsv` (ASIN, failure count, last
     attempt, last reason such as `LicenseDenied`) and becomes due again 1 day after its last attempt, doubling per
     consecutive failure up to 30 days; a successful download removes the row
-  - At most 2 retries per run and one retry batch per day, so a backlog cannot burst Audible's throttle; books that never
-    failed are not capped
+  - One retry batch per day of at most `AUDIOBOOKS_DOWNLOAD_RETRY_PER_DAY` books (default `10`; a value that is not a
+    positive whole number falls back to it with one log line), so a backlog clears in days without one bulk burst;
+    books that never failed are not capped
   - The first run imports the old skip list as due-now failures and renames it to `audiobook-skip-list.txt.migrated`
   - Each run logs how many books are waiting, how many are due, how many were retried and the next due time
   - The decision logic is in `scripts/download-retry-lib.sh`, installed beside the downloader (bd `Audiobook-Manager-817n`)

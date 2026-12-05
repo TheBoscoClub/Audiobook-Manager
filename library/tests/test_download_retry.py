@@ -205,7 +205,10 @@ exit 0
 
 
 def run_downloader(
-    tmp: Path, library: list[str], fail_asins: list[str]
+    tmp: Path,
+    library: list[str],
+    fail_asins: list[str],
+    extra_env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     bindir = tmp / "bin"
     bindir.mkdir(exist_ok=True)
@@ -236,6 +239,7 @@ def run_downloader(
         "STUB_FAIL": " ".join(fail_asins),
         "STUB_CALLS": str(tmp / "calls.txt"),
         "STUB_SOURCES": str(data / "Sources"),
+        **(extra_env or {}),
     }
     return subprocess.run(
         ["bash", str(DOWNLOADER)], env=env, capture_output=True, text=True, timeout=60, cwd=tmp
@@ -253,7 +257,8 @@ def test_downloader_backs_off_instead_of_banning_and_migrates(tmp_path: Path):
     var.mkdir()
     (var / "audiobook-skip-list.txt").write_text("B000000002\nB000000003\nB000000004\n")
 
-    proc = run_downloader(tmp_path, library, fail_asins=["B000000001", "B000000002"])
+    cap2 = {"AUDIOBOOKS_DOWNLOAD_RETRY_PER_DAY": "2"}
+    proc = run_downloader(tmp_path, library, ["B000000001", "B000000002"], cap2)
     assert proc.returncode == 0, proc.stdout + proc.stderr
 
     # old list renamed, never deleted; nothing re-created under the old name
@@ -276,7 +281,48 @@ def test_downloader_backs_off_instead_of_banning_and_migrates(tmp_path: Path):
 
     # second run the same day: no retry batch; only never-failed books are tried
     (tmp_path / "calls.txt").unlink()
-    proc = run_downloader(tmp_path, library, fail_asins=["B000000001", "B000000002"])
+    proc = run_downloader(tmp_path, library, ["B000000001", "B000000002"], cap2)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert calls(tmp_path) == []
     assert "waiting" in (tmp_path / "data" / "logs" / "audiobook_downloader.log").read_text()
+
+
+def test_default_pace_retries_ten_books_a_day(tmp_path: Path):
+    # A 2-4 week rescue window before a provider cutoff: the default pace
+    # clears a backlog of dozens in days, not months.
+    backlog = [f"B0000001{n:02d}" for n in range(12)]
+    var = tmp_path / "var"
+    var.mkdir()
+    (var / "audiobook-skip-list.txt").write_text("\n".join(backlog) + "\n")
+
+    proc = run_downloader(tmp_path, backlog, fail_asins=[])
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert len(calls(tmp_path)) == 10
+
+
+def test_retry_pace_follows_the_installation_setting(tmp_path: Path):
+    backlog = [f"B0000002{n:02d}" for n in range(12)]
+    var = tmp_path / "var"
+    var.mkdir()
+    (var / "audiobook-skip-list.txt").write_text("\n".join(backlog) + "\n")
+
+    proc = run_downloader(
+        tmp_path, backlog, fail_asins=[], extra_env={"AUDIOBOOKS_DOWNLOAD_RETRY_PER_DAY": "4"}
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert len(calls(tmp_path)) == 4
+
+
+def test_bad_pace_setting_falls_back_to_default(tmp_path: Path):
+    backlog = [f"B0000003{n:02d}" for n in range(12)]
+    var = tmp_path / "var"
+    var.mkdir()
+    (var / "audiobook-skip-list.txt").write_text("\n".join(backlog) + "\n")
+
+    proc = run_downloader(
+        tmp_path, backlog, fail_asins=[], extra_env={"AUDIOBOOKS_DOWNLOAD_RETRY_PER_DAY": "ten"}
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert len(calls(tmp_path)) == 10
+    log = (tmp_path / "data" / "logs" / "audiobook_downloader.log").read_text()
+    assert "not a positive whole number" in log

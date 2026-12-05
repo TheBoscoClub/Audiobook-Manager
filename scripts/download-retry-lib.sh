@@ -11,7 +11,8 @@
 #
 # Backoff: due again 1 day after the last attempt, doubling per consecutive
 # failure (1, 2, 4, 8, 16 days), capped at 30 days. A success removes the row.
-# Pacing: at most DR_RETRY_CAP retries per run and one retry batch per day;
+# Pacing: at most CAP retries per run (AUDIOBOOKS_DOWNLOAD_RETRY_PER_DAY, default
+# 10) and one retry batch per day;
 # books that never failed are not capped.
 #
 # shellcheck disable=SC2015 # "A && B || cleanup" is intended: cleanup on any failure
@@ -22,7 +23,7 @@
 
 DR_DAY=86400
 DR_MAX_DAYS=30
-DR_RETRY_CAP_DEFAULT=2
+DR_RETRY_CAP_DEFAULT=10
 
 # dr_record_failure STATE ASIN NOW REASON
 dr_record_failure() {

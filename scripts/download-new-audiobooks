@@ -206,7 +206,13 @@ if [[ -f "$OLD_SKIP_LIST" && ! -e "$RETRY_STATE" ]]; then
 fi
 dr_prune "$RETRY_STATE" "$TEMP_DIR/temp_new.txt"
 RETRY_STATS=$(dr_stats "$RETRY_STATE" "$TEMP_DIR/temp_new.txt" "$RUN_START")
-dr_select "$TEMP_DIR/temp_new.txt" "$RETRY_STATE" "$RETRY_STAMP" "$RUN_START" >"$TEMP_DIR/selected.tsv"
+RETRY_PER_DAY="${AUDIOBOOKS_DOWNLOAD_RETRY_PER_DAY:-$DR_RETRY_CAP_DEFAULT}"
+if [[ ! "$RETRY_PER_DAY" =~ ^[1-9][0-9]*$ ]]; then
+    log "AUDIOBOOKS_DOWNLOAD_RETRY_PER_DAY='$RETRY_PER_DAY' is not a positive whole number; using $DR_RETRY_CAP_DEFAULT"
+    RETRY_PER_DAY="$DR_RETRY_CAP_DEFAULT"
+fi
+dr_select "$TEMP_DIR/temp_new.txt" "$RETRY_STATE" "$RETRY_STAMP" "$RUN_START" \
+    "$RETRY_PER_DAY" >"$TEMP_DIR/selected.tsv"
 cut -f1 "$TEMP_DIR/selected.tsv" >"$TEMP_DIR/new_asins.txt"
 RETRY_COUNT=$(grep -c "$(printf '\tretry$')" "$TEMP_DIR/selected.tsv")
 [[ "$RETRY_COUNT" -gt 0 ]] && dr_stamp_batch "$RETRY_STAMP" "$RUN_START"
