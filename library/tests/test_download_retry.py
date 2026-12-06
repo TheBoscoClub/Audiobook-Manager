@@ -188,7 +188,7 @@ case "$1" in
     out=""
     while [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done
     printf 'asin\\ttitle\\truntime_length_min\\n' >"$out"
-    for a in $STUB_LIBRARY; do printf '%s\\tBook %s\\t60\\n' "$a" "$a" >>"$out"; done
+    for a in $STUB_LIBRARY; do printf '%s\\t%s\\t60\\n' "$a" "${STUB_TITLE:-Book $a}" >>"$out"; done
     ;;
   download)
     asin=""; prev=""

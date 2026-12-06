@@ -129,13 +129,13 @@ browser_fallback() {
         return
     fi
     if [[ -e "$BROWSER_LATCH" ]]; then
+        # route off: the book keeps the API's own refusal reason
         BROWSER_RESULT="signin"
-        BROWSER_REASON="browser sign-in needed"
         return
     fi
     echo "  Trying browser download..." | tee -a "$LOG_FILE"
     out=$(timeout 2h "${BROWSER_CMD[@]}" --profile "$BROWSER_PROFILE" --out-dir "$DOWNLOAD_DIR" \
-        --chromium "${AUDIOBOOKS_BROWSER_CHROMIUM:-/usr/bin/chromium}" "$asin" "$title" 2>>"$LOG_FILE")
+        --chromium "${AUDIOBOOKS_BROWSER_CHROMIUM:-/usr/bin/chromium}" -- "$asin" "$title" 2>>"$LOG_FILE")
     rc=$?
     echo "  browser: ${out//$'\n'/ }" >>"$LOG_FILE"
     case "$rc" in

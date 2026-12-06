@@ -10,6 +10,7 @@ browser command. No browser, no network.
 from __future__ import annotations
 
 import importlib.util
+import sys
 from pathlib import Path
 
 import pytest
@@ -224,6 +225,8 @@ def test_sign_in_page_latches_the_route_off_until_cleared(tmp_path: Path):
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert browser_calls(tmp_path) == []
     assert "sign-in needed" in log(tmp_path)
+    # a book skipped while the route is off keeps the API's own refusal reason
+    assert state(tmp_path)["B000000003"][3] == "LicenseDenied"
 
 
 def _host_sets_profile() -> bool:
@@ -267,3 +270,24 @@ def test_route_is_off_when_the_profile_directory_is_missing(tmp_path: Path):
     proc = run_with_browser(tmp_path, ["B000000001"], ["B000000001"], "save", profile=False)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert browser_calls(tmp_path) == []
+
+
+def test_title_starting_with_a_dash_reaches_the_helper_as_a_title(tmp_path: Path):
+    # the real helper, so its argument parsing is what is tested; no Chromium
+    # at the configured path makes it answer "unavailable" before any browser
+    (tmp_path / "profile").mkdir()
+    proc = run_downloader(
+        tmp_path,
+        ["B000000001"],
+        ["B000000001"],
+        {
+            "AUDIOBOOKS_BROWSER_PROFILE": str(tmp_path / "profile"),
+            "AUDIOBOOKS_BROWSER_DOWNLOAD_CMD": "",
+            "AUDIOBOOKS_AUDIBLE_VENV": str(Path(sys.executable).parent.parent),
+            "AUDIOBOOKS_BROWSER_CHROMIUM": str(tmp_path / "no-chromium"),
+            "STUB_TITLE": "-Foo",
+        },
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "Browser route unavailable: unavailable: no Chromium" in log(tmp_path)
+    assert "rc=2" not in log(tmp_path)
