@@ -235,6 +235,10 @@ def run_downloader(
         "AUDIOBOOKS_AUDIBLE_CMD": str(stub),
         "AUDIOBOOKS_DOWNLOAD_DELAY": "0",
         "AUDIOBOOKS_TMPFS_THRESHOLD": "101",
+        # never the host's own setting: an empty value would fall through to
+        # the installed config, which may name a live browser profile
+        "AUDIOBOOKS_BROWSER_PROFILE": str(tmp / "no-browser-profile"),
+        "AUDIOBOOKS_BROWSER_DOWNLOAD_CMD": str(tmp / "no-browser-cmd"),
         "STUB_LIBRARY": " ".join(library),
         "STUB_FAIL": " ".join(fail_asins),
         "STUB_CALLS": str(tmp / "calls.txt"),
