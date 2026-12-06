@@ -9,6 +9,15 @@
 # Usage: build-conversion-queue [--rebuild] [--verbose]
 # =============================================================================
 
+# -h/--help answers before any work (bd Audiobook-Manager-h6e)
+case "${1:-}" in
+    -h | --help)
+        printf 'Usage: %s [--rebuild] [--quick-update SOURCE OUTPUT] [-v|--verbose]\n' "${0##*/}"
+        printf '%s\n' 'Build the list of source files that still need conversion.' '  --rebuild            rebuild the indexes from scratch' '  --quick-update SOURCE OUTPUT  record one converted source without a full rebuild' '  -v, --verbose        more output'
+        exit 0
+        ;;
+esac
+
 set -euo pipefail
 
 # Load configuration

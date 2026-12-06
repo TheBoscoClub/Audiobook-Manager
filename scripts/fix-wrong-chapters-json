@@ -11,6 +11,15 @@
 
 # Removed set -euo pipefail - causes issues with ((counter++)) when counter is 0
 
+# -h/--help answers before any work (bd Audiobook-Manager-h6e)
+case "${1:-}" in
+    -h | --help)
+        printf 'Usage: %s [--apply] [-v|--verbose]\n' "${0##*/}"
+        printf '%s\n' 'Find chapters.json files named after the wrong book and re-copy the right ones.' '  --apply        make the changes (default: report only)' '  -v, --verbose  more output'
+        exit 0
+        ;;
+esac
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -f "${SCRIPT_DIR}/../lib/audiobook-config.sh" ]]; then
     source "${SCRIPT_DIR}/../lib/audiobook-config.sh"

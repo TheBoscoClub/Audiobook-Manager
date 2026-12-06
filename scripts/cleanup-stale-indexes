@@ -14,6 +14,15 @@
 # =============================================================================
 
 # Load configuration
+# -h/--help answers before any work (bd Audiobook-Manager-h6e)
+case "${1:-}" in
+    -h | --help)
+        printf 'Usage: %s [--dry-run] [-v|--verbose]\n' "${0##*/}"
+        printf '%s\n' 'Remove index entries that point at files which no longer exist.' '  --dry-run      report only, change nothing' '  -v, --verbose  more output'
+        exit 0
+        ;;
+esac
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -f "${SCRIPT_DIR}/../lib/audiobook-config.sh" ]]; then
     source "${SCRIPT_DIR}/../lib/audiobook-config.sh"

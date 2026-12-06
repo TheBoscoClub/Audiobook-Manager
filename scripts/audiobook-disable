@@ -3,6 +3,15 @@
 # Disable Audiobook Conversion Auto-start
 # =============================================================================
 
+# -h/--help answers before any work (bd Audiobook-Manager-h6e)
+case "${1:-}" in
+    -h | --help)
+        printf 'Usage: %s\n' "${0##*/}"
+        printf '%s\n' 'Disable the audiobook services so they do not start at boot.'
+        exit 0
+        ;;
+esac
+
 YELLOW='\033[1;33m'
 NC='\033[0m'
 

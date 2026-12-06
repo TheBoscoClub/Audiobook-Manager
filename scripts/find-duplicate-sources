@@ -8,6 +8,15 @@
 # Usage: find-duplicate-sources [--dry-run] [--remove]
 # =============================================================================
 
+# -h/--help answers before any work (bd Audiobook-Manager-h6e)
+case "${1:-}" in
+    -h | --help)
+        printf 'Usage: %s [--dry-run] [--remove]\n' "${0##*/}"
+        printf '%s\n' 'Find duplicate source files (same book with and without an ASIN prefix).' '  --dry-run  report only (default)' '  --remove   remove the duplicates found'
+        exit 0
+        ;;
+esac
+
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

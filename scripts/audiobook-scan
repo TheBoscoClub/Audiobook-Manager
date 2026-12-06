@@ -1,6 +1,15 @@
 #!/bin/bash
 # Audiobook Library Scanner
 # Wrapper script — sources config and launches the metadata scanner
+# -h/--help answers before any work (bd Audiobook-Manager-h6e)
+case "${1:-}" in
+    -h | --help)
+        printf 'Usage: %s [ARGS...]\n' "${0##*/}"
+        printf '%s\n' 'Scan the library and extract audiobook metadata.' 'ARGS are passed to library/scanner/scan_audiobooks.py.'
+        exit 0
+        ;;
+esac
+
 SCRIPT_DIR="$(dirname "$(readlink -f "$0")")"
 source "${SCRIPT_DIR}/../lib/audiobook-config.sh"
 exec "$(audiobooks_python)" "${AUDIOBOOKS_HOME}/library/scanner/scan_audiobooks.py" "$@"

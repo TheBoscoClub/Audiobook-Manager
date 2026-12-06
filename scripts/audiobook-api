@@ -1,6 +1,15 @@
 #!/bin/bash
 # Audiobook Library API Server
 # Wrapper script — sources config and launches the Flask API
+# -h/--help answers before any work (bd Audiobook-Manager-h6e)
+case "${1:-}" in
+    -h | --help)
+        printf 'Usage: %s [ARGS...]\n' "${0##*/}"
+        printf '%s\n' 'Start the library API server in the foreground (normally run by audiobook-api.service).' 'ARGS are passed to library/backend/api_server.py.'
+        exit 0
+        ;;
+esac
+
 SCRIPT_DIR="$(dirname "$(readlink -f "$0")")"
 source "${SCRIPT_DIR}/../lib/audiobook-config.sh"
 cd "${AUDIOBOOKS_HOME}/library/backend" || exit 1

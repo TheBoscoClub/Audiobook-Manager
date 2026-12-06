@@ -11,6 +11,15 @@
 # Load configuration
 # The real file's directory: services start this through a /usr/local/bin
 # symlink, and the helpers it sources sit beside the real file
+# -h/--help answers before any work (bd Audiobook-Manager-h6e)
+case "${1:-}" in
+    -h | --help)
+        printf 'Usage: %s\n' "${0##*/}"
+        printf '%s\n' 'Convert queued AAXC/AAX sources to Opus, in parallel, until stopped' '(normally run by audiobook-converter.service).'
+        exit 0
+        ;;
+esac
+
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 if [[ -f "${SCRIPT_DIR}/../lib/audiobook-config.sh" ]]; then
     source "${SCRIPT_DIR}/../lib/audiobook-config.sh"

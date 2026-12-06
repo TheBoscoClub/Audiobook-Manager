@@ -3,6 +3,15 @@
 # Enable Audiobook Conversion Auto-start on Boot
 # =============================================================================
 
+# -h/--help answers before any work (bd Audiobook-Manager-h6e)
+case "${1:-}" in
+    -h | --help)
+        printf 'Usage: %s\n' "${0##*/}"
+        printf '%s\n' 'Enable the audiobook services so they start at boot.'
+        exit 0
+        ;;
+esac
+
 GREEN='\033[0;32m'
 CYAN='\033[0;36m'
 NC='\033[0m'
