@@ -189,6 +189,7 @@ CANONICAL_OPERATOR_TOOLS=(
     "verify-translations.py|operator-run: audits completed translations for proof"
     "embed-cover-art.py|operator-run: embeds cover art into Opus files (also exposed via audiobook-embed-covers wrapper)"
     "sampler-reconcile.py|operator-run: backfill sampler_jobs rows for missing (book,locale) pairs (also exposed via sampler-reconcile wrapper)"
+    "check-commands-help.sh|operator-run: post-upgrade check that every installed command answers --help (testing.md)"
 )
 
 # ---------------------------------------------------------------------------

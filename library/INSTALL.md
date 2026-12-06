@@ -416,12 +416,12 @@ sudo systemctl restart audiobook.target   # Restart all
 sudo systemctl status audiobook.target    # Status of all
 
 # Individual service management
-sudo systemctl status 'audiobooks-*'       # Check all services
+sudo systemctl status 'audiobook-*'       # Check all services
 sudo systemctl restart audiobook-api      # Restart specific service
 
 # View logs
 journalctl -u audiobook-api -f            # Follow API logs
-journalctl -u 'audiobooks-*' --since today # All logs since today
+journalctl -u 'audiobook-*' --since today # All logs since today
 ```
 
 **Services in `audiobook.target`:**

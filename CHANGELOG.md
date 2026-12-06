@@ -145,6 +145,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Every installed command answers `-h`/`--help` before doing any work**: `audiobook-convert --help` started a second
+  converter loop, and `audiobook-api`, `-web`, `-import`, `-scan`, `-start`/`-stop`/`-enable`/`-disable`, `-download`
+  and `-move-staged` would likewise have acted; the 23 commands without their own parser now open with a help guard
+  ahead of config loading, locks and logging (bd `Audiobook-Manager-h6e`)
+  - New `scripts/check-commands-help.sh`: the post-upgrade check runs each installed command with `--help` under a
+    10 s timeout and fails on a hang or a changed service PID
+  - `library/INSTALL.md` service and journal examples use the singular `audiobook-*` names
 - **New books downloaded as `.aax` were never converted**: since 2026-10-17 Audible refuses `.aaxc` licences for this
   account (`CustomerThrottled`), so the downloader falls back to `.aax`, which nothing converted
   - The converter rebuilt its queue only for a new `*.aaxc`; `queue_needs_rebuild` now wakes for `.aaxc`, `.aax` and
