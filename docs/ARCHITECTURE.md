@@ -1665,7 +1665,8 @@ All scripts are located in `scripts/` and installed to `/opt/audiobooks/scripts/
 
 | Script | Purpose | Service |
 |--------|---------|---------|
-| `download-new-audiobooks` | Downloads new purchases from Audible | audiobook-downloader |
+| `download-new-audiobooks` | Downloads new purchases from Audible: AAXC, then AAX, then the browser rescue route; refused books retried with backoff (`download-retry-lib.sh`) | audiobook-downloader |
+| `audible-browser-download.py` | Browser rescue route: one book through a signed-in Chromium profile (`AUDIOBOOKS_BROWSER_PROFILE`), saved as `<ASIN>_<Title>-LC_128_44100_stereo.aax`; never signs in; a sign-in page switches the route off via `${AUDIOBOOKS_VAR_DIR}/audible-browser.signin-needed` | audiobook-downloader |
 | `convert-audiobooks-opus-parallel` | Parallel AAXC/AAX→Opus conversion; `.aax` decrypted with activation bytes fetched from audible-cli per batch (memory only); failed sources wait 24 h (`convert-helpers.sh`) | audiobook-converter |
 | `move-staged-audiobooks` | Moves completed conversions to Library | audiobook-mover |
 

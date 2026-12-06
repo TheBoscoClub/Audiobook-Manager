@@ -1847,8 +1847,8 @@ EOF
     [[ -d "$audible_venv" ]] && sudo rm -rf "${audible_venv:?}"
     sudo "$sys_python" -m venv "$audible_venv"
     sudo chown -R audiobooks:audiobooks "$audible_venv"
-    sudo -u audiobooks "$audible_venv/bin/pip" install --quiet 'audible-cli>=0.3.2'
-    echo -e "${GREEN}  audible-cli installed in isolated venv${NC}"
+    sudo -u audiobooks "$audible_venv/bin/pip" install --quiet -r "${SCRIPT_DIR}/library/requirements-audible.txt"
+    echo -e "${GREEN}  audible-cli and Playwright installed in isolated venv${NC}"
 
     # Generate SSL certificate if needed
     local CERT_DIR="${APP_DIR}/library/certs"
@@ -2563,7 +2563,7 @@ EOF
                     download-new-audiobooks)
                         target_name="audiobook-download"
                         ;;
-                    convert-helpers.sh | download-retry-lib.sh)
+                    convert-helpers.sh | download-retry-lib.sh | audible-browser-download.py)
                         # Sourced by audiobook-convert / audiobook-download from
                         # beside their real file: keep the name they look for
                         target_name="$script_name"
@@ -2717,8 +2717,8 @@ EOF
     echo -e "${BLUE}Setting up audible-cli virtual environment...${NC}"
     [[ -d "$audible_venv" ]] && rm -rf "${audible_venv:?}"
     "$sys_python" -m venv "$audible_venv"
-    "$audible_venv/bin/pip" install --quiet 'audible-cli>=0.3.2'
-    echo -e "${GREEN}  audible-cli installed in isolated venv${NC}"
+    "$audible_venv/bin/pip" install --quiet -r "${SCRIPT_DIR}/library/requirements-audible.txt"
+    echo -e "${GREEN}  audible-cli and Playwright installed in isolated venv${NC}"
 
     # Generate SSL certificate if needed
     local CERT_DIR="${CONFIG_DIR}/certs"

@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Browser rescue route for books the Audible API refuses** — when both API formats fail, the downloader fetches the
+  book through a signed-in Chromium profile, one at a time, as `<ASIN>_<Title>-LC_128_44100_stereo.aax`, which the
+  queue builder and converter already read like an API download (bd `Audiobook-Manager-b0my.9`)
+  - Off until `AUDIOBOOKS_BROWSER_PROFILE` names a profile the operator signed in by hand; the route holds no
+    credentials and never signs in
+  - A sign-in, verification or unknown page stops the route and writes
+    `${AUDIOBOOKS_VAR_DIR}/audible-browser.signin-needed`; nothing retries until the operator signs in again and
+    deletes it
+  - A book Audible itself refuses (`AUDIBLE_KINDLE_DOWNLOAD_ERROR`) stays on the retry list with that reason
+  - Playwright joins audible-cli in the isolated acquisition venv, now declared in `library/requirements-audible.txt`
+    and used by `install.sh` and `upgrade.sh`; it drives the system Chromium (`AUDIOBOOKS_BROWSER_CHROMIUM`)
 - **`audiobook-maintenance`: maintenance from the command line** — a root script on the same host can ask who is
   connected, warn every user and schedule downtime, with no browser and no account
   - `status` prints who is connected and in which state; exit `0` nobody (or the app is not running), `10` connected

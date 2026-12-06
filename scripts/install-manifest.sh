@@ -173,6 +173,7 @@ CANONICAL_WORKERS=(
     "translation-drain-reaper.sh|audiobook-translation-reaper.service (timer-driven, every 10min; enabled)"
     "convert-helpers.sh|audiobook-converter.service (sourced by convert-audiobooks-opus-parallel)"
     "download-retry-lib.sh|audiobook-downloader.service (sourced by download-new-audiobooks)"
+    "audible-browser-download.py|audiobook-downloader.service (run by download-new-audiobooks; browser rescue route)"
 )
 
 # ---------------------------------------------------------------------------

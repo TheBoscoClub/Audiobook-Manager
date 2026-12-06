@@ -1,0 +1,8 @@
+# Isolated acquisition venv (AUDIOBOOKS_AUDIBLE_VENV), kept apart from the main
+# app venv because audible-cli pins an httpx the app cannot share.
+# Installed by install.sh (system and user) and synced by upgrade.sh.
+audible-cli>=0.3.2
+# Browser rescue route (scripts/audible-browser-download.py, bd Audiobook-Manager-b0my.9):
+# drives the system Chromium (AUDIOBOOKS_BROWSER_CHROMIUM); Playwright's own
+# browser download (`playwright install`) is never used
+playwright>=1.65.3

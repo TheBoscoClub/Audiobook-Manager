@@ -143,6 +143,27 @@ AUDIOBOOKS_HTTPS_ENABLED = "true"
 # AUDIOBOOKS_CONVERTER="${AUDIOBOOKS_HOME}/converter/AAXtoMP3"
 
 # =============================================================================
+# Audible Downloads
+# =============================================================================
+
+# Books Audible refused earlier are retried with backoff; at most this many a day
+# Default: 10
+# AUDIOBOOKS_DOWNLOAD_RETRY_PER_DAY="10"
+
+# Browser rescue route: when the Audible API refuses a book, fetch it through a
+# signed-in Chromium profile instead (scripts/audible-browser-download.py).
+# Off while empty; no default. The directory is a live Audible login: keep it
+# 0700, owned by the service user. Sign it in once by hand; the downloader never
+# signs in. On a sign-in or verification page it stops using the route and
+# writes ${AUDIOBOOKS_VAR_DIR}/audible-browser.signin-needed; sign the profile
+# in again, then delete that file.
+# AUDIOBOOKS_BROWSER_PROFILE=""
+
+# Chromium the browser route drives (Playwright's own browser is not used)
+# Default: /usr/bin/chromium
+# AUDIOBOOKS_BROWSER_CHROMIUM="/usr/bin/chromium"
+
+# =============================================================================
 # Authentication (Multi-user Support)
 # =============================================================================
 

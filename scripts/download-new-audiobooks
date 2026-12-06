@@ -42,6 +42,14 @@ RETRY_STAMP="$AUDIOBOOKS_VAR_DIR/audiobook-download-retry.stamp"
 AUDIBLE_CMD="$AUDIOBOOKS_AUDIBLE_CMD"
 DOWNLOAD_DELAY="$AUDIOBOOKS_DOWNLOAD_DELAY"
 TMPFS_MAX_USAGE="$AUDIOBOOKS_TMPFS_THRESHOLD"
+# Browser rescue route (bd Audiobook-Manager-b0my.9): off while no profile is set
+BROWSER_PROFILE="${AUDIOBOOKS_BROWSER_PROFILE:-}"
+BROWSER_LATCH="$AUDIOBOOKS_VAR_DIR/audible-browser.signin-needed"
+if [[ -n "${AUDIOBOOKS_BROWSER_DOWNLOAD_CMD:-}" ]]; then
+    BROWSER_CMD=("$AUDIOBOOKS_BROWSER_DOWNLOAD_CMD")
+else
+    BROWSER_CMD=("$AUDIOBOOKS_AUDIBLE_VENV/bin/python" -I "$SCRIPT_DIR/audible-browser-download.py")
+fi
 
 # Color codes for terminal
 GREEN='\033[0;32m'
@@ -105,6 +113,54 @@ check_tmpfs_space() {
     fi
 
     return 0
+}
+
+# Browser fallback for one book the API refused. Prints nothing; sets
+# BROWSER_RESULT to saved | refused | signin | off | error and BROWSER_REASON.
+# A sign-in or unknown page switches the route off (the latch file) until the
+# operator signs the profile in again and removes the file: never retried here.
+BROWSER_RESULT=""
+BROWSER_REASON=""
+browser_fallback() {
+    local asin="$1" title="$2" out rc
+    BROWSER_REASON=""
+    if [[ -z "$BROWSER_PROFILE" || ! -d "$BROWSER_PROFILE" ]]; then
+        BROWSER_RESULT="off"
+        return
+    fi
+    if [[ -e "$BROWSER_LATCH" ]]; then
+        BROWSER_RESULT="signin"
+        BROWSER_REASON="browser sign-in needed"
+        return
+    fi
+    echo "  Trying browser download..." | tee -a "$LOG_FILE"
+    out=$(timeout 2h "${BROWSER_CMD[@]}" --profile "$BROWSER_PROFILE" --out-dir "$DOWNLOAD_DIR" \
+        --chromium "${AUDIOBOOKS_BROWSER_CHROMIUM:-/usr/bin/chromium}" "$asin" "$title" 2>>"$LOG_FILE")
+    rc=$?
+    echo "  browser: ${out//$'\n'/ }" >>"$LOG_FILE"
+    case "$rc" in
+        0) BROWSER_RESULT="saved" ;;
+        10)
+            BROWSER_RESULT="refused"
+            BROWSER_REASON="${out#refused: }"
+            BROWSER_REASON="${BROWSER_REASON%% *}"
+            ;;
+        20)
+            BROWSER_RESULT="signin"
+            BROWSER_REASON="browser sign-in needed"
+            printf '%s\t%s\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$asin" "$out" >"$BROWSER_LATCH"
+            log "Browser route switched off: the profile needs signing in ($out). Sign in, then remove $BROWSER_LATCH"
+            notify "Audiobook Downloader" "Browser downloads stopped: Audible sign-in needed" "dialog-warning"
+            ;;
+        30)
+            BROWSER_RESULT="off"
+            log "Browser route unavailable: $out"
+            ;;
+        *)
+            BROWSER_RESULT="error"
+            BROWSER_REASON="browser error rc=$rc"
+            ;;
+    esac
 }
 
 # Prevent concurrent runs
@@ -293,12 +349,31 @@ while IFS=$'\t' read -r ASIN; do
             ((SUCCESS++))
         fi
 
+        # The API refused both formats: try the signed-in browser
+        if [ -z "$DOWNLOADED_FILE" ]; then
+            API_REASON="$(dr_reason_from_log "$LOG_FILE" "$LOG_START")"
+            browser_fallback "$ASIN" "$TITLE"
+            if [[ "$BROWSER_RESULT" == "saved" ]]; then
+                DOWNLOADED_FILE=$(find "$DOWNLOAD_DIR" -maxdepth 1 -name "${ASIN}_*.aax" -type f -print -quit 2>/dev/null)
+            fi
+            if [ -n "$DOWNLOADED_FILE" ]; then
+                echo "[$(date '+%Y-%m-%d %H:%M:%S')] ✓ Downloaded (browser): $DISPLAY_TITLE" >>"$LOG_FILE"
+                echo -e "${GREEN}✓ Downloaded (browser):${NC} $DISPLAY_TITLE"
+                generate_source_checksum "$DOWNLOADED_FILE"
+                dr_record_success "$RETRY_STATE" "$ASIN"
+                ((SUCCESS++))
+            elif [[ "$BROWSER_RESULT" == "signin" && -z "${BROWSER_LATCH_LOGGED:-}" ]]; then
+                log "Browser route off: sign-in needed (remove $BROWSER_LATCH after signing in)"
+                BROWSER_LATCH_LOGGED=1
+            fi
+        fi
+
         # If still no file, mark as failed
         if [ -z "$DOWNLOADED_FILE" ]; then
             echo "[$(date '+%Y-%m-%d %H:%M:%S')] ✗ Failed (not downloadable): $DISPLAY_TITLE" >>"$LOG_FILE"
             echo -e "${RED}✗ Failed (not downloadable):${NC} $DISPLAY_TITLE"
             ((FAILED++))
-            dr_record_failure "$RETRY_STATE" "$ASIN" "$(date +%s)" "$(dr_reason_from_log "$LOG_FILE" "$LOG_START")"
+            dr_record_failure "$RETRY_STATE" "$ASIN" "$(date +%s)" "${BROWSER_REASON:-$API_REASON}"
         fi
     fi
 

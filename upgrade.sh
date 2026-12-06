@@ -2794,13 +2794,13 @@ do_upgrade() {
     if [[ "$DRY_RUN" == "false" ]]; then
         local audible_venv="${AUDIOBOOKS_VAR_DIR:-/var/lib/audiobooks}/audible-venv"
         if [[ -d "$audible_venv" ]]; then
-            echo -e "${BLUE}Syncing audible-cli dependencies...${NC}"
+            echo -e "${BLUE}Syncing audible-cli and Playwright (library/requirements-audible.txt)...${NC}"
             if [[ -n "$use_sudo" ]]; then
-                sudo -u audiobooks "$audible_venv/bin/pip" install --quiet --upgrade audible-cli 2>/dev/null \
+                sudo -u audiobooks "$audible_venv/bin/pip" install --quiet --upgrade -r "${project}/library/requirements-audible.txt" 2>/dev/null \
                     && echo -e "${GREEN}  audible-cli synced${NC}" \
                     || echo -e "${YELLOW}  audible-cli sync had warnings (non-fatal)${NC}"
             else
-                "$audible_venv/bin/pip" install --quiet --upgrade audible-cli 2>/dev/null \
+                "$audible_venv/bin/pip" install --quiet --upgrade -r "${project}/library/requirements-audible.txt" 2>/dev/null \
                     && echo -e "${GREEN}  audible-cli synced${NC}" \
                     || echo -e "${YELLOW}  audible-cli sync had warnings (non-fatal)${NC}"
             fi

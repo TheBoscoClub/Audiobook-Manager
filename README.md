@@ -1703,7 +1703,7 @@ All services use the `audiobook-*` naming convention for easy management.
 | `audiobook-converter` | AAXC → OPUS conversion | always running |
 | `audiobook-mover` | Move converted files from tmpfs to storage | always running |
 | `audiobook-scheduler` | Maintenance task scheduler daemon (croniter-based) | always running |
-| `audiobook-downloader.timer` | Download new Audible audiobooks (every 4h) | timer |
+| `audiobook-downloader.timer` | Download new Audible audiobooks (every 5 min; refused books retried, at most 10 a day) | timer |
 | `audiobook-enrichment.timer` | Nightly metadata enrichment backfill (3 AM) | timer |
 | `audiobook-stream-translate` | Real-time streaming translation worker | always running |
 | `audiobook-translation-monitor-live.timer` | Stuck-claim/retry sweep, live translation tier (every 30s) | timer |
