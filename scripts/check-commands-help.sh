@@ -22,16 +22,24 @@ case "${1:-}" in
 esac
 
 bin_dir="${1:-/usr/local/bin}"
-units=(audiobook-api audiobook-proxy audiobook-redirect audiobook-converter audiobook-mover audiobook-scheduler)
+units=(audiobook-api audiobook-proxy audiobook-redirect audiobook-converter audiobook-mover
+    audiobook-scheduler audiobook-stream-translate)
 
+# One "unit=PID" per unit (0 = not running); returns 1 if any PID could not be read
 main_pids() {
-    local u
+    local u pid ok=0
     for u in "${units[@]}"; do
-        printf '%s=%s ' "$u" "$(systemctl show -p MainPID --value "$u" 2>/dev/null)"
+        pid=$(systemctl show -p MainPID --value "$u" 2>/dev/null)
+        [[ "$pid" =~ ^[0-9]+$ ]] || ok=1
+        printf '%s=%s ' "$u" "$pid"
     done
+    return "$ok"
 }
 
-before=$(main_pids)
+if ! before=$(main_pids); then
+    echo "cannot read service PIDs (systemctl): the check cannot compare them"
+    exit 1
+fi
 bad=0
 for path in "$bin_dir"/audiobook-* "$bin_dir"/sampler-burst "$bin_dir"/sampler-reconcile; do
     [[ -e "$path" ]] || continue
@@ -44,11 +52,11 @@ for path in "$bin_dir"/audiobook-* "$bin_dir"/sampler-burst "$bin_dir"/sampler-r
     elif [[ $rc -eq 0 ]]; then
         echo "ok:     ${path##*/}: $first"
     else
-        # a refusal (wrong user, missing module) did no work, but is worth reading
+        # a refusal (wrong user, missing module) did no work: listed, not a failure
         echo "rc=$rc:   ${path##*/}: $first"
     fi
 done
-after=$(main_pids)
+after=$(main_pids) || bad=1
 
 if [[ "$before" == "$after" ]]; then
     echo "service main PIDs unchanged"

@@ -11,7 +11,6 @@
 # Usage: monitor-audiobook-conversion [interval_seconds]
 # =============================================================================
 
-# Load configuration
 # -h/--help answers before any work (bd Audiobook-Manager-h6e)
 case "${1:-}" in
     -h | --help)
@@ -21,6 +20,7 @@ case "${1:-}" in
         ;;
 esac
 
+# Load configuration
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -f "${SCRIPT_DIR}/../lib/audiobook-config.sh" ]]; then
     source "${SCRIPT_DIR}/../lib/audiobook-config.sh"
