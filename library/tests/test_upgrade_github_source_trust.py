@@ -91,12 +91,17 @@ class Env:
         key = hashlib.sha1(url.encode(), usedforsecurity=False).hexdigest()
         (self.fix / key).write_bytes(body if isinstance(body, bytes) else body.encode())
 
-    def release(self, version: str, tarball: bytes, digest: str | None, url: str | None = None) -> str:
+    def release(
+        self, version: str, tarball: bytes, digest: str | None, url: str | None = None
+    ) -> str:
         url = url or f"{DL}/v{version}/audiobook-manager-{version}.tar.gz"
         asset = {"name": f"audiobook-manager-{version}.tar.gz", "browser_download_url": url}
         if digest is not None:
             asset["digest"] = digest
-        self.serve(f"{API}/releases/tags/v{version}", json.dumps({"tag_name": f"v{version}", "assets": [asset]}))
+        self.serve(
+            f"{API}/releases/tags/v{version}",
+            json.dumps({"tag_name": f"v{version}", "assets": [asset]}),
+        )
         self.serve(url, tarball)
         return url
 
@@ -106,7 +111,9 @@ class Env:
             f'GITHUB_REPO="{REPO}"\nGITHUB_API="{API}"\n' + _functions() + body
         )
         env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "FIXTURES": str(self.fix)}
-        return subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env, timeout=60)
+        return subprocess.run(
+            ["bash", "-c", script], capture_output=True, text=True, env=env, timeout=60
+        )
 
     def install(self, version: str) -> subprocess.CompletedProcess[str]:
         work = self.root / "work"
@@ -173,3 +180,22 @@ def test_release_info_the_runner_owns_is_ignored(tmp_path: Path):
     )
     proc = e.run(f'load_release_info "{e.target}"\necho "REPO=$GITHUB_REPO API=$GITHUB_API"\n')
     assert f"REPO={REPO} API={API}" in proc.stdout, proc.stdout + proc.stderr
+
+
+@pytest.mark.parametrize(
+    "version", ["1/../../../../evil/repo/releases/tags/v1", "9.9.9/..", "latest", "9.9.9 x"]
+)
+def test_a_version_that_is_not_a_plain_dotted_number_is_refused(tmp_path: Path, version: str):
+    e = Env(tmp_path)
+    proc = e.run(f'get_release_asset "{version}" && echo ASSET-OK\n')
+    assert "ASSET-OK" not in proc.stdout, proc.stdout + proc.stderr
+    assert "Invalid release version" in proc.stderr
+    assert not (e.fix / "requested.log").exists()  # nothing was fetched
+
+
+def test_a_download_url_with_dot_segments_is_refused(tmp_path: Path):
+    e = Env(tmp_path)
+    tb = _tarball("9.9.9", "9.9.9\n")
+    e.release("9.9.9", tb, _sha(tb), url=f"{DL}/../../../evil/repo/releases/download/v1/x.tar.gz")
+    proc = e.install("9.9.9")
+    assert "EXTRACTED=" not in proc.stdout, proc.stdout + proc.stderr

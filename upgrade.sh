@@ -3841,6 +3841,12 @@ get_release_asset() {
     # GitHub's asset digest when the API gives one (download_and_extract_release
     # falls back to the release's .sha256 file).
     local version="$1"
+    # The version reaches URLs; it comes from a request the service account
+    # writes, so only a plain dotted version passes (no "/", no "..").
+    if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]; then
+        echo -e "${RED}Invalid release version: ${version}${NC}" >&2
+        return 1
+    fi
     local temp_body
     temp_body=$(mktemp)
     local prefix="https://github.com/${GITHUB_REPO}/releases/download/"
@@ -3863,7 +3869,7 @@ get_release_asset() {
 
         if [[ -n "$tarball_url" ]]; then
             rm -f "${temp_body:?}"
-            if [[ "$tarball_url" != "$prefix"* ]]; then
+            if [[ "$tarball_url" != "$prefix"* || "$tarball_url" == *"/../"* || "$tarball_url" == *"/./"* ]]; then
                 echo -e "${RED}Release download is not from ${GITHUB_REPO}: ${tarball_url}${NC}" >&2
                 return 1
             fi
