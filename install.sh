@@ -926,6 +926,33 @@ _count_links_outside_prefix() {
     echo "$count"
 }
 
+# _never_ship_excludes — the never-ship patterns, one per line, read as data
+# (never executed) from _NEVER_SHIP_EXCLUDES in the sibling upgrade.sh: the
+# single canonical list (bd Audiobook-Manager-b0my.13).
+_never_ship_excludes() {
+    sed -n "/^_NEVER_SHIP_EXCLUDES=(/,/^)/s/^[[:space:]]*--exclude='\([^']*\)'.*/\1/p" "${SCRIPT_DIR}/upgrade.sh"
+}
+
+# _install_copy_tree DIR DEST [SUDO] — copy ${SCRIPT_DIR}/DIR into DEST without
+# dev artifacts: the never-ship list plus the site excludes upgrade.sh's
+# library sync uses (venv, databases, certs). From a working checkout, cp -r
+# shipped the dev venv, dev databases, the dev TLS key and .claude-* session
+# files into the served tree. Refuses (copies nothing) when the list is missing.
+_install_copy_tree() {
+    local dir="$1" dest="$2" sudo_cmd="${3:-}" pat
+    local -a ex=()
+    while IFS= read -r pat; do
+        [[ -n "$pat" ]] && ex+=(--exclude="$pat")
+    done < <(_never_ship_excludes)
+    if [[ ${#ex[@]} -lt 10 ]]; then
+        echo "ERROR: never-ship list not found in ${SCRIPT_DIR}/upgrade.sh; not copying ${dir}" >&2
+        return 1
+    fi
+    ex+=(--exclude=venv --exclude=venv.pre-upgrade --exclude=.installed-requirements.txt
+        --exclude=audiobooks.db --exclude=audiobooks-dev.db --exclude=certs)
+    tar -C "${SCRIPT_DIR}" "${ex[@]}" -cf - "$dir" | $sudo_cmd tar -C "$dest" --no-same-owner -xf -
+}
+
 verify_installation_permissions() {
     # Verify that installed files have correct permissions and ownership
     # for the audiobooks service user to access them
@@ -1498,9 +1525,11 @@ do_system_install() {
 
     # Install library files
     echo -e "${BLUE}Installing library files...${NC}"
-    sudo cp -r "${SCRIPT_DIR}/library" "${APP_DIR}/"
-    sudo cp -r "${SCRIPT_DIR}/lib" "${APP_DIR}/"
-    [[ -d "${SCRIPT_DIR}/converter" ]] && sudo cp -r "${SCRIPT_DIR}/converter" "${APP_DIR}/"
+    _install_copy_tree library "${APP_DIR}" sudo || exit 1
+    _install_copy_tree lib "${APP_DIR}" sudo || exit 1
+    if [[ -d "${SCRIPT_DIR}/converter" ]]; then
+        _install_copy_tree converter "${APP_DIR}" sudo || exit 1
+    fi
 
     # Install VERSION file
     if [[ -f "${SCRIPT_DIR}/VERSION" ]]; then
@@ -2419,9 +2448,11 @@ do_user_install() {
 
     # Install library files
     echo -e "${BLUE}Installing library files...${NC}"
-    cp -r "${SCRIPT_DIR}/library" "${LIB_DIR}/"
-    cp -r "${SCRIPT_DIR}/lib" "${LIB_DIR}/"
-    [[ -d "${SCRIPT_DIR}/converter" ]] && cp -r "${SCRIPT_DIR}/converter" "${LIB_DIR}/"
+    _install_copy_tree library "${LIB_DIR}" || exit 1
+    _install_copy_tree lib "${LIB_DIR}" || exit 1
+    if [[ -d "${SCRIPT_DIR}/converter" ]]; then
+        _install_copy_tree converter "${LIB_DIR}" || exit 1
+    fi
     cp "${SCRIPT_DIR}/etc/audiobooks.conf.example" "${CONFIG_DIR}/"
 
     # Install VERSION file

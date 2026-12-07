@@ -152,6 +152,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A fresh install ships no dev artifacts** — `install.sh` copied `library/`, `lib/` and `converter/` with `cp -r`,
+  so an install from a working checkout shipped the dev venv, dev databases, the dev TLS key in `library/certs`,
+  `.claude-*` session files under the served `web-v2/` and coverage output; it now copies with `upgrade.sh`'s
+  never-ship list (read from it as data, one canonical copy) and its site excludes, and copies nothing if that list
+  is missing (bd `Audiobook-Manager-b0my.13`)
 - **Duplicate-source finder removes only identical copies, `.aax` included** — `find-duplicate-sources` (and the
   Utilities page action that runs it) removed a file whose normalised title matched another, so two editions of one
   title lost one; it now removes a file only when its extension, size and first-1 MiB MD5 match the copy kept, and
