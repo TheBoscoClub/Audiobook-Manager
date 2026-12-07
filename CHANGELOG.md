@@ -152,6 +152,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The duplicates API never deletes the last copy** — `delete-by-path` deleted whatever paths the client sent; it
+  now deletes a file only when another file, listed under the same checksum and not in the request, matches its size
+  and first-1 MiB MD5 when read at that moment, and lists the rest as kept; the checksum index skips files it cannot
+  read instead of filing them under the checksum of empty input (bd `Audiobook-Manager-bd38.9`)
 - **A fresh install ships no dev artifacts** — `install.sh` copied `library/`, `lib/` and `converter/` with `cp -r`,
   so an install from a working checkout shipped the dev venv, dev databases, the dev TLS key in `library/certs`,
   `.claude-*` session files under the served `web-v2/` and coverage output; it now copies with `upgrade.sh`'s

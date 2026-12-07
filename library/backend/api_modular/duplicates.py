@@ -2,6 +2,7 @@
 Duplicate detection endpoints - hash-based and title-based duplicate finding.
 """
 
+import hashlib
 import logging
 import os
 import subprocess  # nosec B404 — import subprocess — subprocess usage is intentional; all calls use hardcoded system tool names
@@ -250,8 +251,10 @@ def _generate_checksums(scan_dir: str, output_file: str, patterns: tuple[str, ..
         cmd = (
             f'find "{scan_dir}" -type f \\( {names} \\)'
             f" 2>/dev/null | sort | while read -r f; do"
-            f' checksum=$(head -c 1048576 "$f" 2>/dev/null'
-            f' | md5sum | cut -d" " -f1);'
+            # pipefail: an unreadable file is skipped, not indexed under the
+            # MD5 of empty input (two such files would look identical, bd38.9)
+            f' checksum=$(set -o pipefail; head -c 1048576 "$f" 2>/dev/null'
+            f' | md5sum | cut -d" " -f1) || continue;'
             f' echo "${{checksum}}|${{f}}";'
             f' done > "{output_file}"'
         )
@@ -826,6 +829,54 @@ def regenerate_checksums() -> Response:
     return jsonify(results)
 
 
+# Partial-checksum size: the first 1 MiB, as in every checksum index.
+_PARTIAL_BYTES = 1048576
+
+
+def _content_signature(path: Path) -> tuple[int, str] | None:
+    """Size and MD5 of the first 1 MiB, read now; None if unreadable."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(_PARTIAL_BYTES)
+        return path.stat().st_size, hashlib.md5(head, usedforsecurity=False).hexdigest()
+    except OSError:
+        return None
+
+
+def _surviving_copy(
+    filepath: Path,
+    requested: set[str],
+    index: dict[str, list[str]] | None,
+    allowed_bases: list[Path],
+) -> str | None:
+    """Another file identical to ``filepath`` that this request leaves in place.
+
+    The candidate must be listed under the file's current checksum in the index,
+    not be part of the request (by resolved path), not be the same file under
+    another name, sit in an allowed directory, and match the file's size and
+    first-1 MiB MD5 when read now. None when there is no such copy, or the file
+    or index cannot be read: the caller then refuses to delete (CLAUDE.md
+    source protection, bd Audiobook-Manager-bd38.9).
+    """
+    sig = _content_signature(filepath)
+    if sig is None or not index:
+        return None
+    for cand in index.get(sig[1], []):
+        cand_path = Path(cand)
+        try:
+            if str(cand_path.resolve()) in requested or cand_path.is_symlink():
+                continue
+            if os.path.samefile(cand_path, filepath):
+                continue
+        except OSError:
+            continue
+        if not _is_safe_path(cand_path, allowed_bases):
+            continue
+        if _content_signature(cand_path) == sig:
+            return cand
+    return None
+
+
 @duplicates_bp.route("/api/duplicates/delete-by-path", methods=["POST"])
 @admin_if_enabled
 def delete_duplicates_by_path() -> FlaskResponse:
@@ -835,7 +886,10 @@ def delete_duplicates_by_path() -> FlaskResponse:
     For library files: looks up DB record by path, deletes both file and DB entry.
     For source files: deletes file only (sources aren't in DB).
 
-    SAFETY: Will NEVER delete the keeper (first/largest file in each group).
+    SAFETY: a path is deleted only when another file, listed under the same
+    checksum in the index and not in this request, matches its size and
+    first-1 MiB MD5 when read now; otherwise it is refused and listed in
+    ``skipped_no_surviving_copy``. Never the last copy (bd38.9).
 
     Request body:
     {
@@ -863,6 +917,17 @@ def delete_duplicates_by_path() -> FlaskResponse:
     else:  # sources
         allowed_bases = [sources_dir]
 
+    index_dir = Path(os.environ.get("AUDIOBOOKS_DATA", str(_CFG_DATA))) / ".index"
+    index_name = "library_checksums.idx" if file_type == "library" else "source_checksums.idx"
+    index_file = index_dir / index_name
+    index = _parse_checksum_index(str(index_file)) if index_file.is_file() else None
+    requested: set[str] = set()
+    for p in paths_to_delete:
+        try:
+            requested.add(str(Path(p).resolve()))
+        except OSError:
+            requested.add(str(p))
+
     conn = get_db(_db_path)
     cursor = conn.cursor()
 
@@ -870,6 +935,7 @@ def delete_duplicates_by_path() -> FlaskResponse:
     errors: list[dict] = []
     skipped_not_found: list[str] = []
     skipped_unsafe: list[str] = []
+    skipped_no_copy: list[str] = []
 
     for filepath_str in paths_to_delete:
         filepath = Path(filepath_str)
@@ -877,6 +943,10 @@ def delete_duplicates_by_path() -> FlaskResponse:
         # SECURITY: Validate path is within allowed directories
         if not _is_safe_path(filepath, allowed_bases):
             skipped_unsafe.append(filepath_str)
+            continue
+
+        if filepath.exists() and _surviving_copy(filepath, requested, index, allowed_bases) is None:
+            skipped_no_copy.append(filepath_str)
             continue
 
         if file_type == "library":
@@ -898,6 +968,7 @@ def delete_duplicates_by_path() -> FlaskResponse:
             "deleted_files": deleted_files,
             "skipped_not_found": skipped_not_found,
             "skipped_unsafe": skipped_unsafe,
+            "skipped_no_surviving_copy": skipped_no_copy,
             "errors": errors,
         }
     )

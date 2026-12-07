@@ -416,6 +416,23 @@ class TestRegenerateChecksumsFailure:
         assert "failed" in sources.get("error", "").lower()
 
 
+def _keeper(file_path: Path, idx_name: str) -> dict:
+    """Give file_path an identical surviving copy and index both (bd38.9: the
+    API deletes only a file whose identical copy survives). Returns env to patch."""
+    from backend.api_modular.duplicates import _generate_checksums
+
+    if file_path.stat().st_size == 0:
+        file_path.write_bytes(b"same-bytes" * 10)
+    keeper = file_path.with_name("keeper" + file_path.suffix)
+    keeper.write_bytes(file_path.read_bytes())
+    data = file_path.parent / "data"
+    (data / ".index").mkdir(parents=True, exist_ok=True)
+    _generate_checksums(
+        str(file_path.parent), str(data / ".index" / idx_name), ("*" + file_path.suffix,)
+    )
+    return {"AUDIOBOOKS_DATA": str(data)}
+
+
 class TestDeleteByPathLibrary:
     """Test delete-by-path with library files (lines 815-918)."""
 
@@ -434,8 +451,9 @@ class TestDeleteByPathLibrary:
         )
         conn.commit()
         conn.close()
+        env = _keeper(file_path, "library_checksums.idx")
 
-        with patch.dict(os.environ, {"AUDIOBOOKS_LIBRARY": str(tmp_path)}):
+        with patch.dict(os.environ, {"AUDIOBOOKS_LIBRARY": str(tmp_path), **env}):
             with flask_app.test_client() as client:
                 response = client.post(
                     "/api/duplicates/delete-by-path",
@@ -450,8 +468,9 @@ class TestDeleteByPathLibrary:
         """Test deleting a library file that's not in the database."""
         file_path = tmp_path / "orphan.opus"
         file_path.touch()
+        env = _keeper(file_path, "library_checksums.idx")
 
-        with patch.dict(os.environ, {"AUDIOBOOKS_LIBRARY": str(tmp_path)}):
+        with patch.dict(os.environ, {"AUDIOBOOKS_LIBRARY": str(tmp_path), **env}):
             with flask_app.test_client() as client:
                 response = client.post(
                     "/api/duplicates/delete-by-path",
@@ -485,8 +504,9 @@ class TestDeleteByPathSources:
         """Test deleting a source file (not in DB)."""
         file_path = tmp_path / "source.aaxc"
         file_path.touch()
+        env = _keeper(file_path, "source_checksums.idx")
 
-        with patch.dict(os.environ, {"AUDIOBOOKS_SOURCES": str(tmp_path)}):
+        with patch.dict(os.environ, {"AUDIOBOOKS_SOURCES": str(tmp_path), **env}):
             with flask_app.test_client() as client:
                 response = client.post(
                     "/api/duplicates/delete-by-path",
@@ -517,8 +537,9 @@ class TestDeleteByPathSources:
         """Test source file deletion error goes to errors list."""
         file_path = tmp_path / "error_source.aaxc"
         file_path.touch()
+        env = _keeper(file_path, "source_checksums.idx")
 
-        with patch.dict(os.environ, {"AUDIOBOOKS_SOURCES": str(tmp_path)}):
+        with patch.dict(os.environ, {"AUDIOBOOKS_SOURCES": str(tmp_path), **env}):
             with patch.object(Path, "unlink", side_effect=PermissionError("denied")):
                 with flask_app.test_client() as client:
                     response = client.post(

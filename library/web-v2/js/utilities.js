@@ -361,7 +361,9 @@ async function searchForEdit(query) {
         info.appendChild(metaDiv);
 
         item.appendChild(info);
-        item.addEventListener("click", () => loadAudiobookForEdit(item.dataset.id));
+        item.addEventListener("click", () =>
+          loadAudiobookForEdit(item.dataset.id),
+        );
         resultsContainer.appendChild(item);
       });
     } else {
@@ -837,6 +839,10 @@ async function deleteSelectedDuplicates() {
         }
         if (result.errors?.length > 0) {
           msg += ` (${result.errors.length} errors)`;
+        }
+        // The server keeps any file with no identical surviving copy (bd38.9)
+        if (result.skipped_no_surviving_copy?.length > 0) {
+          msg += ` (${result.skipped_no_surviving_copy.length} kept: no identical copy would remain)`;
         }
         showToast(msg, "success");
         findDuplicates(); // Refresh
@@ -2738,10 +2744,8 @@ async function loadActivityStats() {
     }
 
     // Render top listened list — per-item formatter shows hours
-    renderTopList(
-      "audit-top-listened-list",
-      data.top_listened || [],
-      (item) => formatHours(item.total_ms),
+    renderTopList("audit-top-listened-list", data.top_listened || [], (item) =>
+      formatHours(item.total_ms),
     );
 
     // Render top downloaded list — per-item formatter shows count
