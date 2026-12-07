@@ -261,6 +261,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     instead of saving the error page
   - The requested version (from the request file) must be a plain dotted number, and a download URL with `..` or `.`
     segments is refused, so neither can steer the fetch to another repository
+  - The release is downloaded into a temp directory under `/tmp` whatever `TMPDIR` says
 
 - **The root upgrade helper takes code only from a project tree the service account cannot write**: the API (running as
   `audiobooks`) writes the helper's request, so a compromised service account could name any directory, and root would

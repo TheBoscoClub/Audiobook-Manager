@@ -3840,7 +3840,7 @@ get_release_asset() {
     # The URL must be this repository's own release download; the digest is
     # GitHub's asset digest when the API gives one (download_and_extract_release
     # falls back to the release's .sha256 file).
-    local version="$1"
+    local version="${1#v}"
     # The version reaches URLs; it comes from a request the service account
     # writes, so only a plain dotted version passes (no "/", no "..").
     if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]; then
@@ -4081,9 +4081,11 @@ do_github_upgrade() {
     }
     read -r tarball_url tarball_digest <<<"$asset"
 
-    # Create temp directory
+    # Create temp directory — always under /tmp: TMPDIR can come from
+    # configuration the service account can write, and a directory it can
+    # rename entries in would let it swap the verified release (bd ur75.3)
     local temp_dir
-    temp_dir=$(mktemp -d)
+    temp_dir=$(TMPDIR=/tmp mktemp -d)
     trap 'rm -rf '"'${temp_dir:?}'"'; _cleanup_on_exit' EXIT
 
     # Download and extract

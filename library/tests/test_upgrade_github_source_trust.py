@@ -199,3 +199,11 @@ def test_a_download_url_with_dot_segments_is_refused(tmp_path: Path):
     e.release("9.9.9", tb, _sha(tb), url=f"{DL}/../../../evil/repo/releases/download/v1/x.tar.gz")
     proc = e.install("9.9.9")
     assert "EXTRACTED=" not in proc.stdout, proc.stdout + proc.stderr
+
+
+def test_a_leading_v_in_the_version_is_accepted(tmp_path: Path):
+    e = Env(tmp_path)
+    tb = _tarball("9.9.9", "9.9.9\n")
+    e.release("9.9.9", tb, _sha(tb))
+    proc = e.install("v9.9.9")
+    assert "EXTRACTED=" in proc.stdout, proc.stdout + proc.stderr
