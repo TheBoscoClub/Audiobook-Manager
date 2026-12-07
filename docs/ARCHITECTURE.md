@@ -2032,6 +2032,9 @@ The web UI cannot run upgrades directly (Flask runs as `audiobooks` user, upgrad
 **Helper trust boundary**: the request file comes from the API, which runs as the service account, so the helper treats
 it and everything the service account can write as untrusted:
 
+- the installed tree (`/opt/audiobooks`, its `library/venv` and the `lib/` that `/usr/local/lib/audiobooks` links to)
+  is `root:root` and world-readable: root runs it, services only read it. The audible-cli venv under
+  `/var/lib/audiobooks` belongs to the service account, which alone runs it; its pip never runs as root
 - a `project` source is accepted only if its path is canonical (no symlink in it) and the service account can write
   nothing in the tree or above it (`_project_tree_trusted`; dangling links must point inside the tree), checked before
   any service stops; the refusal message reaches the UI through the status file
