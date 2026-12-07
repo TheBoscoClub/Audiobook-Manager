@@ -257,6 +257,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   anything owned by, group-writable for, or world-writable to `audiobooks`, or sitting under such a directory, before
   any service stops (bd `Audiobook-Manager-ur75.2`)
   - Snapshot directories, venvs and `.beads/` are not scanned: no upgrade copies or runs anything from them
+  - The path must already be canonical: one through a symlink is refused, since `upgrade.sh` receives the path as
+    given and a link could be repointed after the check
 
 - **Docker `openssl` pin advanced to the current Trixie security level**: `Docker Build Check` failed because
   Debian replaced `3.5.7-1~deb13u3`; pinned `3.5.10-1~deb13u1`, re-captured against the digest in `FROM` (the other

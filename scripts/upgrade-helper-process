@@ -164,6 +164,12 @@ _project_tree_trusted() {
         echo "  project path not found: $1"
         return 1
     fi
+    # The caller hands the path as given to upgrade.sh: it must be the one
+    # checked, with no symlink in it that could be repointed in between.
+    if [[ "$path" != "$1" ]]; then
+        echo "  project path is not canonical (resolves to $path): $1"
+        return 1
+    fi
     dir="$path"
     while [[ "$dir" != / ]]; do
         dir=$(dirname -- "$dir")

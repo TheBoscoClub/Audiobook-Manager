@@ -114,6 +114,17 @@ def test_skipped_directories_do_not_count(tmp_path: Path):
     assert "RC=0" in proc.stdout, proc.stdout + proc.stderr
 
 
+def test_a_path_through_a_symlink_is_refused(tmp_path: Path):
+    # The check resolves the path but upgrade.sh gets the path as given: a
+    # symlink the service account controls could be repointed in between.
+    p = _tree(tmp_path)
+    link = tmp_path / "link"
+    link.symlink_to(p)
+    proc = _trusted(link, "nobody", "nobody")
+    assert "RC=1" in proc.stdout, proc.stdout + proc.stderr
+    assert "canonical" in proc.stdout
+
+
 def test_a_missing_or_relative_path_is_refused(tmp_path: Path):
     assert "RC=1" in _trusted(tmp_path / "nope", "nobody", "nobody").stdout
     assert "RC=1" in _trusted(Path("relative/proj"), "nobody", "nobody").stdout
