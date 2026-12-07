@@ -3609,6 +3609,15 @@ verify_installation_permissions() {
         local _var_dir="${AUDIOBOOKS_VAR_DIR:-/var/lib/audiobooks}"
         local _config_dir="${AUDIOBOOKS_CONFIG_DIR:-/etc/audiobooks}"
         [[ -f "$_cert_dir/server.key" ]] && sudo chmod 640 "$_cert_dir/server.key"
+        # A TLS key inside the (now root:root) tree — the default
+        # library/certs — must stay readable to the proxy, which runs as the
+        # service account: root:audiobooks 0640 (bd Audiobook-Manager-mnbr)
+        local _tree_key
+        for _tree_key in "$_cert_dir/server.key" "$target_dir/library/certs/server.key"; do
+            if [[ -f "$_tree_key" && "$_tree_key" == "$target_dir"/* ]]; then
+                sudo chgrp audiobooks "$_tree_key" && sudo chmod 640 "$_tree_key"
+            fi
+        done
         # Certificate is public content, but 0644 is the correct install mode;
         # this pass corrects a cert left at 0755 by a permissive umask or a
         # mode-preserving copy. (Matches install.sh's normalization.)

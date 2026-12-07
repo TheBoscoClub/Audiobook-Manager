@@ -966,6 +966,15 @@ verify_installation_permissions() {
         [[ -d "$APP_DIR/library/audible-venv/bin" ]] && sudo find "$APP_DIR/library/audible-venv/bin" -type f -exec chmod 755 {} +
         # Sensitive files: tighter modes
         [[ -f "${CERT_DIR:-/etc/audiobooks/certs}/server.key" ]] && sudo chmod 640 "${CERT_DIR:-/etc/audiobooks/certs}/server.key"
+        # A TLS key inside the (now root:root) tree — the default
+        # library/certs — must stay readable to the proxy, which runs as the
+        # service account: root:audiobooks 0640 (bd Audiobook-Manager-mnbr)
+        local _tree_key
+        for _tree_key in "${CERT_DIR:-/etc/audiobooks/certs}/server.key" "$APP_DIR/library/certs/server.key"; do
+            if [[ -f "$_tree_key" && "$_tree_key" == "$APP_DIR"/* ]]; then
+                sudo chgrp audiobooks "$_tree_key" && sudo chmod 640 "$_tree_key"
+            fi
+        done
         # The certificate is public, but 0755 (world-writable-looking, and
         # executable for no reason) is not the mode it should be installed
         # with. Generation sets 0644; this pass fixes a cert that arrived
@@ -1897,7 +1906,9 @@ EOF
             -subj "/CN=localhost/O=Audiobooks/C=US" \
             -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
             2>/dev/null
-        sudo chown audiobooks:audiobooks "${CERT_DIR}/server.key" "${CERT_DIR}/server.crt"
+        # root-owned like the tree; the proxy (service account) reads the key by group
+        sudo chown root:audiobooks "${CERT_DIR}/server.key"
+        sudo chown root:root "${CERT_DIR}/server.crt"
         sudo chmod 640 "${CERT_DIR}/server.key"
         sudo chmod 644 "${CERT_DIR}/server.crt"
     fi

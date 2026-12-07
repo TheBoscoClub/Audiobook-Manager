@@ -75,3 +75,13 @@ def test_audible_venv_pip_never_runs_as_root():
 def test_manifest_lists_the_install_root_as_root_owned():
     assert '"${LIB_DIR}|root:root|0755"' in MANIFEST
     assert '"${LIB_DIR}|audiobooks:audiobooks' not in MANIFEST
+
+
+def test_a_tls_key_inside_the_tree_stays_readable_to_the_proxy():
+    # the default certs dir is library/certs inside the tree; the proxy runs as
+    # the service account, so after the root chown the key is root:audiobooks 0640
+    body = _fn(UPGRADE, "verify_installation_permissions")
+    assert '"$target_dir/library/certs/server.key"' in body
+    assert 'sudo chgrp audiobooks "$_tree_key" && sudo chmod 640 "$_tree_key"' in body
+    assert 'sudo chgrp audiobooks "$_tree_key" && sudo chmod 640 "$_tree_key"' in INSTALL
+    assert 'sudo chown root:audiobooks "${CERT_DIR}/server.key"' in INSTALL

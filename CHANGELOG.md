@@ -257,6 +257,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now set the whole tree `root:root` (directories 755, files 644, executables 755 — services only read it), the app
   venv's pip runs as root, and the audible-cli venv, which only the service account runs, is never pip-installed as
   root (bd `Audiobook-Manager-mnbr`)
+  - A TLS key kept inside the tree (the default `library/certs`) is `root:audiobooks` 0640, so the proxy, which
+    runs as the service account, can still read it
 
 - **A GitHub upgrade installs only a verified release of the expected repository**: the repository came from
   `.release-info` in the install tree, which the service account can write, and the tarball was extracted unchecked,
