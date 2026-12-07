@@ -259,6 +259,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Snapshot directories, venvs and `.beads/` are not scanned: no upgrade copies or runs anything from them
   - The path must already be canonical: one through a symlink is refused, since `upgrade.sh` receives the path as
     given and a link could be repointed after the check
+  - A dangling symlink (a fresh checkout's `library/web-v2/covers -> ../covers`) is judged by where it points: inside
+    the tree it is fine, outside the tree or into an unscanned directory it is refused
 - **The root upgrade helper no longer follows paths in the service account's control directory**: it wrote its
   status file there as root and then chowned and chmodded it, so a symlink planted by `audiobooks` made root overwrite
   any file and hand it to group `audiobooks` at mode 660; the status write and the request read now run as

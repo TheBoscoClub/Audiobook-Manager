@@ -224,8 +224,11 @@ _project_tree_trusted() {
             return 1
         fi
     done
-    if ! found=$(find -L "$path" \( -name .snapshots -o -name .btrbk-snapshots -o -name venv -o -name .beads \) -prune \
-        -o \( -user "$user" -o \( -group "$group" -perm -g+w \) -o -perm -o+w \) -print -quit 2>&1); then
+    # Under -L only dangling links stay type l; their own mode (777) means
+    # nothing, so they are judged by where they point (below).
+    local prune=(\( -name .snapshots -o -name .btrbk-snapshots -o -name venv -o -name .beads \) -prune)
+    if ! found=$(find -L "$path" "${prune[@]}" -o ! -type l \
+        \( -user "$user" -o \( -group "$group" -perm -g+w \) -o -perm -o+w \) -print -quit 2>&1); then
         echo "  cannot check $path: $found"
         return 1
     fi
@@ -233,6 +236,28 @@ _project_tree_trusted() {
         echo "  $found is writable by $user; refusing $path"
         return 1
     fi
+    # A dangling link is safe only if it points inside the tree: creating its
+    # target there needs write access the scan above refuses. One pointing
+    # outside could have its target made where the service account can write.
+    local link target
+    if ! found=$(find -L "$path" "${prune[@]}" -o -type l -print 2>&1); then
+        echo "  cannot check $path: $found"
+        return 1
+    fi
+    while IFS= read -r link; do
+        [[ -n "$link" ]] || continue
+        target=$(realpath -m -- "$link")
+        if [[ "$target" != "$path"/* ]]; then
+            echo "  $link points outside the tree ($target); refusing $path"
+            return 1
+        fi
+        case "/${target#"$path"/}/" in
+            */.snapshots/* | */.btrbk-snapshots/* | */venv/* | */.beads/*)
+                echo "  $link points into an unscanned directory ($target); refusing $path"
+                return 1
+                ;;
+        esac
+    done <<<"$found"
     return 0
 }
 

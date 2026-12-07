@@ -125,6 +125,34 @@ def test_a_path_through_a_symlink_is_refused(tmp_path: Path):
     assert "canonical" in proc.stdout
 
 
+def test_a_dangling_link_inside_the_tree_is_trusted(tmp_path: Path):
+    # a fresh checkout has library/web-v2/covers -> ../covers with no target yet;
+    # creating the target needs write access the check already refuses
+    p = _tree(tmp_path)
+    (p / "web").mkdir()
+    (p / "web" / "covers").symlink_to("../covers")
+    proc = _trusted(p, "nobody", "nobody")
+    assert "RC=0" in proc.stdout, proc.stdout + proc.stderr
+
+
+def test_a_dangling_link_out_of_the_tree_is_refused(tmp_path: Path):
+    # its target could later be created where the service account can write
+    p = _tree(tmp_path)
+    (p / "data-migrations").symlink_to(tmp_path / "not-yet")
+    proc = _trusted(p, "nobody", "nobody")
+    assert "RC=1" in proc.stdout, proc.stdout + proc.stderr
+    assert "points outside" in proc.stdout
+
+
+def test_a_dangling_link_into_an_unscanned_directory_is_refused(tmp_path: Path):
+    p = _tree(tmp_path)
+    (p / ".beads").mkdir()
+    (p / "data-migrations").symlink_to(".beads/later")
+    proc = _trusted(p, "nobody", "nobody")
+    assert "RC=1" in proc.stdout, proc.stdout + proc.stderr
+    assert "unscanned" in proc.stdout
+
+
 def test_a_missing_or_relative_path_is_refused(tmp_path: Path):
     assert "RC=1" in _trusted(tmp_path / "nope", "nobody", "nobody").stdout
     assert "RC=1" in _trusted(Path("relative/proj"), "nobody", "nobody").stdout
