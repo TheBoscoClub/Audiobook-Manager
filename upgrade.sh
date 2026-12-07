@@ -2103,12 +2103,15 @@ generate_preflight() {
     fi
 
     # Ensure control directory exists
+    # (owned by the service account, which writes the report below; chown -h
+    # never follows a symlink planted in its place)
     if [[ ! -d "$control_dir" ]]; then
         if [[ ! -w "$var_dir" ]]; then
             sudo mkdir -p "$control_dir"
-            sudo chown audiobooks:audiobooks "$control_dir" 2>/dev/null || true
+            sudo chown -h audiobooks:audiobooks "$control_dir" 2>/dev/null || true
         else
             mkdir -p "$control_dir"
+            [[ $EUID -eq 0 ]] && chown -h audiobooks:audiobooks "$control_dir"
         fi
     fi
 
@@ -2141,14 +2144,20 @@ generate_preflight() {
         "$files_changed" \
         "$warnings" >"$tmp_file"
 
-    if [[ ! -w "$control_dir" ]]; then
-        sudo mv "$tmp_file" "$preflight_file"
-        sudo chown audiobooks:audiobooks "$preflight_file" 2>/dev/null || true
-        sudo chmod 644 "$preflight_file"
+    # The control directory belongs to the service account: root (the web
+    # upgrade helper) or sudo never writes, chmods or chowns there by path,
+    # since a symlink planted between two calls would redirect them (bd
+    # Audiobook-Manager-ur75.4). Anyone else who cannot write it hands the
+    # report to the service account, which writes it and renames it into place.
+    local _write_preflight='t=$(mktemp "$1/.upgrade-preflight.XXXXXX") && cat >"$t" && chmod 644 "$t" && mv -fT "$t" "$2"'
+    if [[ $EUID -eq 0 ]]; then
+        runuser -u audiobooks -- bash -c "$_write_preflight" _ "$control_dir" "$preflight_file" <"$tmp_file"
+    elif [[ ! -w "$control_dir" ]]; then
+        sudo -u audiobooks bash -c "$_write_preflight" _ "$control_dir" "$preflight_file" <"$tmp_file"
     else
-        mv "$tmp_file" "$preflight_file"
-        chmod 644 "$preflight_file"
+        bash -c "$_write_preflight" _ "$control_dir" "$preflight_file" <"$tmp_file"
     fi
+    rm -f "${tmp_file:?}"
 
     echo -e "${BLUE}Preflight report written: $preflight_file${NC}"
     echo "  Source:          $source_id"

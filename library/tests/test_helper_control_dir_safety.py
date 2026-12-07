@@ -87,3 +87,12 @@ def test_caddy_mirror_only_into_a_directory_no_one_else_can_write(tmp_path: Path
     assert "RC=1" in _bash(fn, str(mine)).stdout
     assert "RC=1" in _bash(fn, "/etc").stdout  # someone else's (root's) directory
     assert "RC=1" in _bash(fn, "/tmp").stdout
+
+
+def test_upgrade_sh_writes_the_preflight_report_as_the_service_account():
+    # upgrade.sh runs as root under the helper; it must not mv/chmod/chown by path in .control
+    text = (HELPER.parents[1] / "upgrade.sh").read_text()
+    start = text.index("generate_preflight() {")
+    body = text[start : text.index("\n}\n", start)]
+    assert not re.search(r'\b(chmod|chown|mv)\b[^\n]*"\$preflight_file"', body), body
+    assert 'runuser -u audiobooks -- bash -c "$_write_preflight"' in body
