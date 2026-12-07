@@ -2297,6 +2297,64 @@ purge_deployed_dev_artifacts() {
     echo "  Purged ${count} leaked dev artifact(s) under $(basename "$target_tree")/"
 }
 
+reload_caddy_report() {
+    # Reload Caddy after its site config changed and say what actually
+    # happened: reloaded, reload failed, not running, or no caddy unit. Never
+    # fatal: a failed reload is reported and the caller carries on. Same
+    # outcomes as uninstall.sh::_reload_caddy and install.sh::reload_caddy_report
+    # (inline-duplicated: each script runs before any shared library is reachable).
+    if ! command -v systemctl >/dev/null 2>&1 \
+        || [[ -z "$(systemctl list-unit-files caddy.service --no-legend 2>/dev/null)" ]]; then
+        echo "  Caddy: no caddy unit — nothing to reload"
+        return 0
+    fi
+    if ! systemctl is-active --quiet caddy 2>/dev/null; then
+        echo "  Caddy: not running — not reloaded (it reads the new config when it starts)"
+        return 0
+    fi
+    if sudo systemctl reload caddy 2>/dev/null; then
+        echo "  Caddy: reloaded"
+    else
+        echo -e "${YELLOW}  Warning: caddy reload failed — it keeps the old config until 'sudo systemctl reload caddy' succeeds${NC}"
+    fi
+    return 0
+}
+
+install_uninstaller() {
+    # Refresh the installed uninstall.sh from the release on every upgrade
+    # (Audiobook-Manager-b49). install-manifest.json names it at
+    # <install root>/uninstall.sh, but no upgrade ever copied it, so an
+    # installed copy stayed frozen at first install and kept unsafe deletions
+    # the repo had already fixed. install.sh plants the same file at the same
+    # path; the ownership and mode normalisation that follows the sync
+    # (verify_installation_permissions) treats it like every other *.sh.
+    #
+    # Arguments:
+    #   $1 - project/release root holding uninstall.sh
+    #   $2 - install root (e.g. /opt/audiobooks)
+    #   $3 - sudo prefix ("" when writable/root, "sudo" otherwise)
+    local project="$1"
+    local target="$2"
+    local sudo_prefix="${3:-}"
+    local src="${project}/uninstall.sh"
+    local dst="${target}/uninstall.sh"
+
+    if [[ ! -f "$src" ]]; then
+        echo -e "${YELLOW}  Warning: ${src} not found — installed uninstall.sh not refreshed${NC}"
+        return 1
+    fi
+    if [[ "$DRY_RUN" == "true" ]]; then
+        echo "  [DRY-RUN] Would update: uninstall.sh -> ${dst}"
+        return 0
+    fi
+    if $sudo_prefix cp "$src" "$dst" && $sudo_prefix chmod 755 "$dst"; then
+        echo "  Updated: uninstall.sh"
+    else
+        echo -e "${RED}  Error: could not refresh ${dst}${NC}"
+        return 1
+    fi
+}
+
 # -----------------------------------------------------------------------------
 # Core Upgrade
 # -----------------------------------------------------------------------------
@@ -2310,6 +2368,11 @@ do_upgrade() {
     local project="$1"
     local target="$2"
     local use_sudo=""
+    # Installed-file steps that failed. Such a failure does not stop the steps
+    # after it (they must still run), but it makes do_upgrade return nonzero
+    # at the end so the caller reports the upgrade as failed (see
+    # _report_failed_upgrade_steps).
+    local -a failed_steps=()
 
     # Check if we need sudo
     if [[ ! -w "$target" ]]; then
@@ -2397,6 +2460,11 @@ do_upgrade() {
             fi
         fi
     done
+
+    # uninstall.sh lives at the install root, not under scripts/ (the path
+    # install-manifest.json records and install.sh plants). Audiobook-Manager-b49.
+    install_uninstaller "$project" "$target" "$use_sudo" \
+        || failed_steps+=("refresh ${target}/uninstall.sh")
 
     # Upgrade lib
     if [[ -d "$target/lib" ]]; then
@@ -2672,7 +2740,7 @@ do_upgrade() {
                 fi
             done
             if [[ "$caddy_changed" == "true" ]]; then
-                sudo systemctl reload caddy 2>/dev/null || true
+                reload_caddy_report
             fi
         fi
 
@@ -2856,10 +2924,6 @@ do_upgrade() {
         purge_cloudflare_cache
     fi
 
-    echo ""
-    echo -e "${GREEN}=== Upgrade Complete ===${NC}"
-    echo "New version: $(get_version "$project")"
-
     # Run audit & cleanup (every upgrade). Pass $project so the systemd-unit
     # orphan check has an authoritative source — the release being installed —
     # rather than falling back to $SCRIPT_DIR/systemd (which is absent when
@@ -2940,7 +3004,30 @@ do_upgrade() {
             bash "${project}/scripts/reconcile-filesystem.sh" || true
     fi
 
+    # Result. Return BEFORE set -e: both callers run do_upgrade as a plain
+    # command and test $? themselves (the early returns above do the same).
+    if ! _report_failed_upgrade_steps "${failed_steps[@]}"; then
+        return 1
+    fi
+    echo ""
+    echo -e "${GREEN}=== Upgrade Complete ===${NC}"
+    echo "New version: $(get_version "$project")"
+
     set -e
+}
+
+_report_failed_upgrade_steps() {
+    # do_upgrade's result: 0 when no installed-file step failed; otherwise list
+    # each failed step and return 1, so "Upgrade Complete" is never printed
+    # over a stale installed file (Audiobook-Manager-b49).
+    (($# == 0)) && return 0
+    echo ""
+    echo -e "${RED}=== Upgrade incomplete: $# installed-file step(s) failed ===${NC}"
+    local step
+    for step in "$@"; do
+        echo -e "${RED}  FAILED: ${step}${NC}"
+    done
+    return 1
 }
 
 # -----------------------------------------------------------------------------
@@ -3983,8 +4070,9 @@ do_github_upgrade() {
         echo ""
         echo -e "${RED}=== GitHub upgrade FAILED (do_upgrade returned $upgrade_rc) ===${NC}"
         echo -e "${RED}Release $install_version was downloaded and extracted, but file${NC}"
-        echo -e "${RED}sync into $target did NOT complete. Restarting services so the${NC}"
-        echo -e "${RED}machine doesn't stay offline, but the target is unchanged.${NC}"
+        echo -e "${RED}sync into $target did NOT complete. Target may be in a partial state —${NC}"
+        echo -e "${RED}some files may be new while others are old. Restarting services so the${NC}"
+        echo -e "${RED}machine doesn't stay offline, but do NOT treat this as a successful upgrade.${NC}"
         if [[ "$SKIP_SERVICE_LIFECYCLE" != "true" ]]; then
             start_services "$use_sudo"
             _SERVICES_STOPPED=false

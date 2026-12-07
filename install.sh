@@ -130,6 +130,29 @@ check_system_dependencies() {
 # Helper Functions
 # -----------------------------------------------------------------------------
 
+reload_caddy_report() {
+    # Reload Caddy after its site config changed and say what actually
+    # happened: reloaded, reload failed, not running, or no caddy unit. Never
+    # fatal: a failed reload is reported and the caller carries on. Same
+    # outcomes as uninstall.sh::_reload_caddy and upgrade.sh::reload_caddy_report
+    # (inline-duplicated: each script runs before any shared library is reachable).
+    if ! command -v systemctl >/dev/null 2>&1 \
+        || [[ -z "$(systemctl list-unit-files caddy.service --no-legend 2>/dev/null)" ]]; then
+        echo "  Caddy: no caddy unit — nothing to reload"
+        return 0
+    fi
+    if ! systemctl is-active --quiet caddy 2>/dev/null; then
+        echo "  Caddy: not running — not reloaded (it reads the new config when it starts)"
+        return 0
+    fi
+    if sudo systemctl reload caddy 2>/dev/null; then
+        echo "  Caddy: reloaded"
+    else
+        echo -e "${YELLOW}  Warning: caddy reload failed — it keeps the old config until 'sudo systemctl reload caddy' succeeds${NC}"
+    fi
+    return 0
+}
+
 refresh_bin_symlinks() {
     # Maintain /usr/local/bin symlinks pointing to canonical script location.
     local target="$1"
@@ -1489,6 +1512,17 @@ do_system_install() {
         echo "  Installed: ${APP_DIR}/reference-system.yml"
     fi
 
+    # Install the uninstaller at the path install-manifest.json records
+    # (<install root>/uninstall.sh); upgrade.sh::install_uninstaller refreshes
+    # it on every upgrade (Audiobook-Manager-b49). dev/ is project tooling (dev
+    # server, dev auth key) and is never installed; a stale copy left by an old
+    # full-tree install is in OBSOLETE_ROOT_PATHS (scripts/install-manifest.sh).
+    if [[ -f "${SCRIPT_DIR}/uninstall.sh" ]]; then
+        sudo cp "${SCRIPT_DIR}/uninstall.sh" "${APP_DIR}/uninstall.sh"
+        sudo chmod 755 "${APP_DIR}/uninstall.sh"
+        echo "  Installed: ${APP_DIR}/uninstall.sh"
+    fi
+
     # Remove copied project venv — it contains dev-machine symlinks
     # The venv will be recreated below with system Python
     [[ -d "${APP_DIR}/library/venv" ]] && sudo rm -rf "${APP_DIR:?}/library/venv"
@@ -2004,7 +2038,7 @@ EOF
             if [[ -f "${SCRIPT_DIR}/caddy/unavailable.html" ]]; then
                 sudo cp -f "${SCRIPT_DIR}/caddy/unavailable.html" "${caddy_dir}/unavailable.html"
             fi
-            sudo systemctl reload caddy 2>/dev/null || true
+            reload_caddy_report
             echo "  Installed: Caddy reverse proxy (:8084->native:${native_port}, :8085->docker:${docker_port})"
         fi
 
@@ -2385,6 +2419,21 @@ do_user_install() {
         cp "${SCRIPT_DIR}/docs/reference-system.yml" "${LIB_DIR}/"
         chmod 644 "${LIB_DIR}/reference-system.yml"
         echo "  Installed: ${LIB_DIR}/reference-system.yml"
+    fi
+
+    # Same manifest + uninstaller the system install plants (upgrade.sh refreshes
+    # both for any target). install-manifest.json is also the marker the
+    # reconciler's obsolete-path purge requires before it acts on an install root.
+    # Audiobook-Manager-b49.
+    if [[ -f "${SCRIPT_DIR}/install-manifest.json" ]]; then
+        cp "${SCRIPT_DIR}/install-manifest.json" "${LIB_DIR}/"
+        chmod 644 "${LIB_DIR}/install-manifest.json"
+        echo "  Installed: ${LIB_DIR}/install-manifest.json"
+    fi
+    if [[ -f "${SCRIPT_DIR}/uninstall.sh" ]]; then
+        cp "${SCRIPT_DIR}/uninstall.sh" "${LIB_DIR}/uninstall.sh"
+        chmod 755 "${LIB_DIR}/uninstall.sh"
+        echo "  Installed: ${LIB_DIR}/uninstall.sh"
     fi
 
     # Remove copied project venv — it contains dev-machine symlinks

@@ -2839,6 +2839,7 @@ export AUDIOBOOKS_BIND_ADDRESS=0.0.0.0
 ./install.sh --uninstall           # Remove via install.sh (delegates to uninstall.sh)
 ./uninstall.sh --system --keep-data --force  # Comprehensive uninstall (keep data)
 ./uninstall.sh --system --delete-data --force  # Full removal including data
+sudo /opt/audiobooks/uninstall.sh --system --keep-data  # Installed copy (refreshed by every upgrade)
 
 # Upgrade
 audiobook-upgrade                 # From GitHub

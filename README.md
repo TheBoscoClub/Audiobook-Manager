@@ -708,7 +708,7 @@ AUDIOBOOKS_WHISPER_GPU_HOST=<your-whisper-host>   # hostname/IP reachable from t
 AUDIOBOOKS_WHISPER_GPU_PORT=8765
 ```
 
-**Removal:** `sudo ./setup.sh --uninstall`
+**Removal:** `cd extras/whisper-gpu && sudo ./setup.sh --uninstall` — removes `whisper-gpu.service` and `/opt/whisper-gpu` only; the GPU packages and the Audiobook Manager install are left alone (the application itself is removed with `./install.sh --uninstall` or `./uninstall.sh`).
 
 This is entirely optional — the application works without it, with no GPU service reachable, new transcription and translation simply do not run while cached content keeps serving.
 

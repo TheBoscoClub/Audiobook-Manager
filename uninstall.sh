@@ -26,8 +26,23 @@
 set -e
 shopt -s nullglob # Empty arrays when globs match nothing (replaces zsh )
 
-# Ensure essential commands are in PATH (sudo may strip PATH)
-export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH}"
+# Ensure essential commands are in PATH (sudo may strip PATH). As root the
+# system directories go first, so an inherited PATH cannot re-point a command
+# the uninstaller runs with full privilege. Unprivileged, a missing directory
+# is appended and the caller's order stands (the test suite's systemctl stub
+# must win over /usr/bin and /usr/sbin; bd Audiobook-Manager-b49).
+if [[ $EUID -eq 0 ]]; then
+    PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin${PATH:+:${PATH}}"
+else
+    for _essential_dir in /usr/local/sbin /usr/local/bin /usr/sbin /usr/bin /sbin /bin; do
+        case ":${PATH}:" in
+            *":${_essential_dir}:"*) ;;
+            *) PATH="${PATH:+${PATH}:}${_essential_dir}" ;;
+        esac
+    done
+    unset _essential_dir
+fi
+export PATH
 
 # Colors
 RED='\033[0;31m'
@@ -57,6 +72,14 @@ SKIPPED_COUNT=0
 
 # State-preservation staging directory (set by stage_preserved_state)
 _UNINSTALL_STAGE_DIR=""
+
+# Directory holding the /tmp/audiobook* runtime artifacts. Always /tmp in real
+# use; AUDIOBOOKS_UNINSTALL_TMP_ROOT exists so the regression suite can run a
+# user-mode uninstall without sweeping the host's real /tmp/audiobook* entries
+# (a test tree another run left there would otherwise be deleted). It must be
+# an existing absolute directory with no "." or ".." component, or the
+# uninstall refuses to start (see _validate_runtime_root).
+_UNINSTALL_TMP_ROOT="${AUDIOBOOKS_UNINSTALL_TMP_ROOT:-/tmp}"
 
 # =============================================================================
 # Helpers
@@ -108,7 +131,7 @@ remove_file() {
             log_dry "$target"
         else
             if [[ "$use_sudo" == "sudo" ]]; then
-                _sudo rm -f "$target"
+                _sudo rm -f "${target:?}"
             else
                 rm -f "${target:?}"
             fi
@@ -129,7 +152,7 @@ remove_dir() {
             log_dry "$target/"
         else
             if [[ "$use_sudo" == "sudo" ]]; then
-                _sudo rm -rf "$target"
+                _sudo rm -rf "${target:?}"
             else
                 rm -rf "${target:?}"
             fi
@@ -225,6 +248,8 @@ confirm_uninstall() {
         echo "  - Logs: /var/log/audiobooks/"
         echo "  - Shared library: /usr/local/lib/audiobooks"
         echo "  - tmpfiles.d, logrotate, and profile.d configs"
+        echo "  - Caddy site config (conf.d/audiobooks.conf) and this app's maintenance pages"
+        echo "  - Every /usr/local/bin link into /opt/audiobooks (audiobook-*, sampler-*)"
         echo "  - Runtime/temp files in /tmp/"
         echo "  - System user and group: audiobooks"
     else
@@ -415,6 +440,7 @@ remove_systemd_units() {
 remove_bin_symlinks() {
     local bin_dir="$1"
     local use_sudo="$2"
+    local app_dir="${3:-}"
 
     echo ""
     echo -e "${BOLD}=== Binary Symlinks ===${NC}"
@@ -427,9 +453,107 @@ remove_bin_symlinks() {
         fi
     done
 
+    # The installers also link commands that do not carry the audiobook-
+    # prefix (SCRIPT_ALIASES: sampler-burst, sampler-reconcile; any later
+    # alias). Identify those by identity, not name: a symlink whose target
+    # lies inside this installation's app directory is ours, and dangles once
+    # that directory is removed. Never a regular file, never a link elsewhere.
+    if [[ -n "$app_dir" && "$app_dir" == /* ]]; then
+        local link_target
+        for link in "${bin_dir}"/*; do
+            [[ -L "$link" ]] || continue
+            [[ "${link##*/}" == audiobook-* ]] && continue # handled above
+            link_target="$(readlink -- "$link" 2>/dev/null || true)"
+            if [[ "$link_target" == "${app_dir%/}/"* ]]; then
+                remove_file "$link" "$use_sudo"
+                ((count++)) || true
+            fi
+        done
+    fi
+
     if [[ $count -eq 0 ]]; then
         log_info "No audiobook-* files found in ${bin_dir}"
     fi
+}
+
+# =============================================================================
+# Step 6b: Caddy reverse-proxy files (system install)
+# =============================================================================
+#
+# install.sh / upgrade.sh write <caddy dir>/conf.d/audiobooks.conf plus the
+# maintenance.html / unavailable.html pages, and the upgrade helper mirrors its
+# status to <caddy dir>/upgrade-status.json. The caddy dir is resolved the same
+# way the installers resolve it: AUDIOBOOKS_CADDY_DIR (environment, or the
+# installed config sourced by do_system_uninstall), else /etc/caddy; only a
+# plain absolute path is accepted. The page and status names are generic, so a
+# page is removed only when it carries this app's title, and the status file
+# only when it is the helper's JSON; anything else in the Caddy dir is never
+# touched. Caddy itself is reloaded when its config changed.
+
+_resolve_caddy_dir() {
+    local dir="${AUDIOBOOKS_CADDY_DIR:-}"
+    if [[ -n "$dir" && ! "$dir" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
+        log_warn "Ignoring unsafe AUDIOBOOKS_CADDY_DIR='${dir}' — using /etc/caddy"
+        dir=""
+    fi
+    echo "${dir:-/etc/caddy}"
+}
+
+remove_caddy_files() {
+    local use_sudo="$1"
+    local caddy_dir
+    caddy_dir="$(_resolve_caddy_dir)"
+
+    echo ""
+    echo -e "${BOLD}=== Caddy Reverse Proxy ===${NC}"
+
+    local conf="${caddy_dir}/conf.d/audiobooks.conf"
+    local had_conf=false
+    [[ -e "$conf" || -L "$conf" ]] && had_conf=true
+    remove_file "$conf" "$use_sudo"
+
+    local page
+    for page in maintenance.html unavailable.html; do
+        local page_path="${caddy_dir}/${page}"
+        if [[ -f "$page_path" ]] && ! grep -q '<title>Audiobook Library' "$page_path" 2>/dev/null; then
+            log_note "Keeping ${page_path} (not this app's page)"
+            continue
+        fi
+        remove_file "$page_path" "$use_sudo"
+    done
+
+    local status="${caddy_dir}/upgrade-status.json"
+    # The helper writes {"running": ..., "stage": ..., ...} (scripts/upgrade-helper-process).
+    if [[ -f "$status" ]] && ! { grep -q '"running"' "$status" && grep -q '"stage"' "$status"; } 2>/dev/null; then
+        log_note "Keeping ${status} (not the upgrade helper's status file)"
+    else
+        remove_file "$status" "$use_sudo"
+    fi
+
+    if [[ "$had_conf" == "true" && "$DRY_RUN" != "true" && "$use_sudo" == "sudo" ]]; then
+        _reload_caddy
+    fi
+}
+
+# Reload Caddy after its site config was removed and log what actually
+# happened: reloaded, reload failed, not running, or no caddy unit. Never
+# fatal: a failed reload is reported and the uninstall carries on.
+_reload_caddy() {
+    if ! command -v systemctl >/dev/null 2>&1 \
+        || [[ -z "$(systemctl list-unit-files caddy.service --no-legend 2>/dev/null)" ]]; then
+        log_note "No caddy unit — nothing to reload"
+        return 0
+    fi
+    if ! systemctl is-active --quiet caddy 2>/dev/null; then
+        log_note "caddy is not running — not reloaded"
+        return 0
+    fi
+    if _sudo systemctl reload caddy 2>/dev/null; then
+        log_info "caddy reloaded"
+    else
+        log_warn "caddy reload failed — it still serves the removed site until 'sudo systemctl reload caddy' succeeds"
+    fi
+    return 0
 }
 
 # =============================================================================
@@ -751,10 +875,11 @@ remove_runtime_files() {
     # _can_touch_runtime() is defined at file scope below.
 
     # Known runtime locations
+    local tmp_root="${_UNINSTALL_TMP_ROOT:?}"
     local known_paths=(
-        "/tmp/audiobook-staging"
-        "/tmp/audiobook-triggers"
-        "/tmp/audiobook-downloader.lock"
+        "${tmp_root}/audiobook-staging"
+        "${tmp_root}/audiobook-triggers"
+        "${tmp_root}/audiobook-downloader.lock"
     )
 
     for item in "${known_paths[@]}"; do
@@ -775,7 +900,7 @@ remove_runtime_files() {
 
     # Catch-all: any remaining /tmp/audiobook* artifacts (FIFOs, temp files, etc.)
     shopt -s nullglob
-    for f in /tmp/audiobook*; do
+    for f in "${tmp_root}"/audiobook*; do
         # Skip already-handled paths
         local already_handled=false
         for known in "${known_paths[@]}"; do
@@ -1022,7 +1147,7 @@ scan_for_orphans() {
             "/etc/tmpfiles.d/audiobook*"
             "/etc/profile.d/audiobook*"
             "/usr/local/lib/audiobooks"
-            "/tmp/audiobook*"
+            "${_UNINSTALL_TMP_ROOT:?}/audiobook*"
         )
     else
         patterns=(
@@ -1098,8 +1223,9 @@ do_system_uninstall() {
     _UNINSTALL_SUPPLEMENTS_DIR="${AUDIOBOOKS_SUPPLEMENTS:-${_UNINSTALL_DATA_DIR}/Supplements}"
 
     remove_systemd_units "sudo"                                                                    # Steps 1-3
-    remove_bin_symlinks "/usr/local/bin" "sudo"                                                    # Step 4
+    remove_bin_symlinks "/usr/local/bin" "sudo" "/opt/audiobooks"                                  # Step 4
     remove_system_configs "sudo"                                                                   # Steps 5-6
+    remove_caddy_files "sudo"                                                                      # Step 6b
     remove_app_directory "/opt/audiobooks" "sudo"                                                  # Steps 7-8
     stage_preserved_state "/etc/audiobooks" "/var/lib/audiobooks" "sudo"                           # Step 8b (pre-wipe)
     remove_config_and_state "/etc/audiobooks" "/var/lib/audiobooks" "/var/log/audiobooks" "sudo"   # Steps 9-10
@@ -1144,7 +1270,7 @@ do_user_uninstall() {
     _UNINSTALL_SUPPLEMENTS_DIR="${AUDIOBOOKS_SUPPLEMENTS:-${_UNINSTALL_DATA_DIR}/Supplements}"
 
     remove_systemd_units ""                                                                                                   # Steps 1-3 (user systemd)
-    remove_bin_symlinks "$HOME/.local/bin" ""                                                                                 # Step 4
+    remove_bin_symlinks "$HOME/.local/bin" "" "$HOME/.local/lib/audiobooks"                                                   # Step 4
     remove_app_directory "$HOME/.local/lib/audiobooks" ""                                                                     # Steps 7-8
     stage_preserved_state "$HOME/.config/audiobooks" "$HOME/.local/var/lib/audiobooks" ""                                     # Step 8b (pre-wipe)
     remove_config_and_state "$HOME/.config/audiobooks" "$HOME/.local/var/lib/audiobooks" "$HOME/.local/var/log/audiobooks" "" # Steps 9-10
@@ -1168,6 +1294,22 @@ do_user_uninstall() {
         echo -e "${GREEN}User uninstallation complete.${NC}"
     fi
 }
+
+_validate_runtime_root() {
+    # Refuse a runtime root that is not an existing absolute directory, or that
+    # has a "." / ".." component: the /tmp/audiobook* sweep runs under it.
+    local root="$_UNINSTALL_TMP_ROOT"
+    if [[ "$root" != /* || "/${root}/" == */../* || "/${root}/" == */./* || ! -d "$root" ]]; then
+        echo -e "${RED}Error: AUDIOBOOKS_UNINSTALL_TMP_ROOT='${root}' is not an existing absolute directory${NC}" >&2
+        return 1
+    fi
+}
+
+# Tests source this file for its functions: UNINSTALL_SH_SOURCE_ONLY=1 source uninstall.sh
+if [[ "${UNINSTALL_SH_SOURCE_ONLY:-0}" == "1" ]]; then
+    # shellcheck disable=SC2317  # exit is the fallback when the file is executed, not sourced
+    return 0 2>/dev/null || exit 0
+fi
 
 # =============================================================================
 # Argument Parsing
@@ -1260,6 +1402,8 @@ if [[ -z "$INSTALL_MODE" ]]; then
             ;;
     esac
 fi
+
+_validate_runtime_root || exit 1
 
 # Validate sudo for system uninstall (skip for dry-run)
 if [[ "$INSTALL_MODE" == "system" || "$INSTALL_MODE" == "both" ]]; then

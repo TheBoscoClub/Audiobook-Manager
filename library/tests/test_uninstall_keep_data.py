@@ -6,7 +6,9 @@ $HOME. User mode is chosen because:
 
   * It needs no sudo and mutates nothing outside $HOME.
   * It exercises the same staging helpers the system path uses.
-  * systemctl --user read-only calls are safe no-ops on empty fake homes.
+  * systemctl is a call-recording stub on PATH (``systemctl_stub``): user-mode
+    uninstall would otherwise stop and disable every audiobook* unit of the
+    live ``systemctl --user`` manager of whoever runs the suite.
 
 The bug this guards against (v8.1.0.1): `--keep-data` used to only preserve
 /srv/audiobooks/{Library,Sources,Supplements} and happily wiped
@@ -25,13 +27,79 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.requires_repo_source
+# As root the uninstaller puts /usr/bin ahead of the systemctl stub: the real
+# system manager would answer. Never run these as root.
+pytestmark = [
+    pytest.mark.requires_repo_source,
+    pytest.mark.skipif(os.geteuid() == 0, reason="uninstall tests never run as root"),
+]
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 UNINSTALL = PROJECT_ROOT / "uninstall.sh"
 
 
+def runtime_root(fake_home: Path) -> Path:
+    """Stand-in for /tmp that the uninstaller's /tmp/audiobook* sweep uses."""
+    root = fake_home.parent / "runtime-tmp"
+    root.mkdir(exist_ok=True)
+    return root
+
+
+SYSTEMCTL_STUB = """#!/bin/bash
+# Test stand-in for systemctl: records each call and never runs the real one, so a
+# test cannot reach a live systemd manager. List queries print nothing (no units).
+# SYSTEMCTL_STUB_UNIT_FILES: lines printed for list-unit-files.
+# SYSTEMCTL_STUB_ACTIVE=1: is-active succeeds. SYSTEMCTL_STUB_RELOAD_RC: reload's exit code.
+printf '%s\\n' "$*" >>"__LOG__"
+for arg in "$@"; do
+    case "$arg" in
+        list-unit-files)
+            [[ -n "${SYSTEMCTL_STUB_UNIT_FILES:-}" ]] && printf '%s\\n' "$SYSTEMCTL_STUB_UNIT_FILES"
+            exit 0
+            ;;
+        is-active) [[ "${SYSTEMCTL_STUB_ACTIVE:-0}" == "1" ]] && exit 0 || exit 3 ;;
+        reload) exit "${SYSTEMCTL_STUB_RELOAD_RC:-0}" ;;
+    esac
+done
+exit 0
+"""
+
+
+def systemctl_stub(base: Path) -> tuple[Path, Path]:
+    """Create <base>/stub-bin/systemctl (see SYSTEMCTL_STUB); return (bin dir, call log)."""
+    bindir = base / "stub-bin"
+    bindir.mkdir(exist_ok=True)
+    log = base / "systemctl-calls.log"
+    stub = bindir / "systemctl"
+    stub.write_text(SYSTEMCTL_STUB.replace("__LOG__", str(log)))
+    stub.chmod(0o755)
+    return bindir, log
+
+
+def stubbed_path(bindir: Path) -> str:
+    return f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}"
+
+
+def systemctl_log(fake_home: Path) -> Path:
+    """The call log of the systemctl stub _run_uninstall put on PATH for fake_home."""
+    return fake_home.parent / "systemctl-calls.log"
+
+
+def _no_user_bus(env: dict, tmp: Path) -> None:
+    """Second fence behind the stub: no real ``systemctl --user`` can reach a user manager."""
+    env.pop("DBUS_SESSION_BUS_ADDRESS", None)
+    run = tmp / "xdg-runtime-empty"
+    run.mkdir(mode=0o700, exist_ok=True)
+    env["XDG_RUNTIME_DIR"] = str(run)
+
+
 def _run_uninstall(fake_home: Path, *extra_args: str) -> subprocess.CompletedProcess:
+    # Without the runtime-root seam a user-mode uninstall sweeps the HOST's
+    # /tmp/audiobook* entries owned by the test user (another run's test tree,
+    # a dev staging dir). Refuse to run an uninstall.sh that lacks it rather
+    # than delete them (Audiobook-Manager-b49).
+    if "AUDIOBOOKS_UNINSTALL_TMP_ROOT" not in UNINSTALL.read_text():
+        pytest.fail("uninstall.sh lacks AUDIOBOOKS_UNINSTALL_TMP_ROOT; refusing to sweep real /tmp")
     env = os.environ.copy()
     # Scrub any AUDIOBOOKS_* vars that may have been set during test-suite
     # runs; they would leak into uninstall.sh and cause it to touch real
@@ -40,12 +108,20 @@ def _run_uninstall(fake_home: Path, *extra_args: str) -> subprocess.CompletedPro
         if key.startswith("AUDIOBOOKS_"):
             del env[key]
     env["HOME"] = str(fake_home)
+    env["AUDIOBOOKS_UNINSTALL_TMP_ROOT"] = str(runtime_root(fake_home))
+    # remove_systemd_units queries `systemctl --user` and stops/disables every
+    # audiobook* unit it finds: in a test that must be a stub, never the live
+    # user manager of whoever runs the suite.
+    bindir, _log = systemctl_stub(fake_home.parent)
+    env["PATH"] = stubbed_path(bindir)
+    _no_user_bus(env, fake_home.parent)
     return subprocess.run(
         ["bash", str(UNINSTALL), "--user", "--force", *extra_args],
         capture_output=True,
         text=True,
         env=env,
         check=False,
+        timeout=120,
     )
 
 
@@ -150,6 +226,47 @@ def test_keep_data_restores_even_when_some_items_missing(fake_home: Path) -> Non
     # Absent items must remain absent (don't fabricate)
     assert not paths["auth_db"].exists()
     assert not paths["auth_key"].exists()
+
+
+def test_uninstall_harness_never_reaches_a_real_systemctl(fake_home: Path) -> None:
+    """The uninstall's systemd step ran, and every systemctl call it made hit the stub."""
+    _populate_fake_user_install(fake_home)
+    log = systemctl_log(fake_home)
+    result = _run_uninstall(fake_home, "--keep-data")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "=== Systemd Units ===" in result.stdout
+    calls = log.read_text().splitlines() if log.exists() else []
+    assert calls, (
+        "uninstall.sh ran systemctl, but not the stub: a real systemd manager was reachable"
+    )
+    assert (
+        "--user list-units --type=service,timer,path,target,socket --all audiobook* --no-legend"
+        in calls
+    )
+    assert "--user daemon-reload" in calls
+
+
+def test_uninstaller_path_setup_keeps_the_stub_first(tmp_path: Path) -> None:
+    """uninstall.sh adds missing system dirs to PATH without moving them ahead of the
+    caller's: a prepend would put /usr/sbin/systemctl in front of the harness stub.
+    Only sources the script (UNINSTALL_SH_SOURCE_ONLY) and resolves names; runs nothing."""
+    bindir, log = systemctl_stub(tmp_path)
+    script = (
+        f'UNINSTALL_SH_SOURCE_ONLY=1 source "{UNINSTALL}"\n'
+        'command -v systemctl\necho "PATH=$PATH"\n'
+    )
+    env = {"HOME": str(tmp_path), "PATH": f"{bindir}:/usr/bin"}
+    proc = subprocess.run(
+        ["/bin/bash", "-c", script], capture_output=True, text=True, env=env, check=False
+    )
+    lines = proc.stdout.splitlines()
+    assert lines and lines[0] == str(bindir / "systemctl"), proc.stdout + proc.stderr
+    path = lines[-1].removeprefix("PATH=").split(":")
+    assert path[:2] == [str(bindir), "/usr/bin"], path
+    assert {"/usr/sbin", "/usr/local/bin", "/bin"} <= set(path), (
+        "a missing system dir was not added"
+    )
+    assert not log.exists(), "sourcing uninstall.sh ran systemctl"
 
 
 def test_uninstall_script_is_executable() -> None:

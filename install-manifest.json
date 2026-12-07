@@ -21,7 +21,7 @@
     {
       "name": "uninstall.sh",
       "install_path": "/opt/audiobooks/uninstall.sh",
-      "description": "Comprehensive uninstall with dynamic discovery (also invoked by install.sh --uninstall)"
+      "description": "Comprehensive uninstall with dynamic discovery; installed by install.sh and refreshed by every upgrade (the project copy is what install.sh --uninstall runs)"
     },
     {
       "name": "migrate-api.sh",
@@ -214,11 +214,39 @@
       "description": "Fix malformed chapters JSON (alias: fix-wrong-chapters-json)"
     },
     {
+      "name": "audiobook-maintenance",
+      "paths": [
+        "/usr/local/bin/audiobook-maintenance"
+      ],
+      "description": "Connected users, announcements and host-downtime windows"
+    },
+    {
       "name": "audiobook-embed-covers",
       "paths": [
         "/usr/local/bin/audiobook-embed-covers"
       ],
       "description": "Embed cover art into Opus files (alias: embed-cover-art.py)"
+    },
+    {
+      "name": "audiobook-translations",
+      "paths": [
+        "/usr/local/bin/audiobook-translations"
+      ],
+      "description": "Translation queue control and asset transfer"
+    },
+    {
+      "name": "sampler-burst",
+      "paths": [
+        "/usr/local/bin/sampler-burst"
+      ],
+      "description": "Fan out parallel stream-translate workers to drain a backlog (alias: sampler-burst.sh)"
+    },
+    {
+      "name": "sampler-reconcile",
+      "paths": [
+        "/usr/local/bin/sampler-reconcile"
+      ],
+      "description": "Enqueue missing sampler pretranslations (alias: sampler-reconcile.py)"
     }
   ],
   "services": [
@@ -294,6 +322,72 @@
       "type": "system",
       "expected_state": "active",
       "description": "Target grouping all audiobook services"
+    },
+    {
+      "name": "audiobook-enrichment.service",
+      "type": "system",
+      "expected_state": "inactive",
+      "description": "Metadata enrichment backfill (oneshot, triggered by timer)"
+    },
+    {
+      "name": "audiobook-enrichment.timer",
+      "type": "system",
+      "expected_state": "active",
+      "description": "Timer for nightly metadata enrichment"
+    },
+    {
+      "name": "audiobook-stream-translate.service",
+      "type": "system",
+      "expected_state": "active",
+      "description": "Streaming translation worker"
+    },
+    {
+      "name": "audiobook-translation-drain.service",
+      "type": "system",
+      "expected_state": "inactive",
+      "description": "Translation drain on a rented GPU node (oneshot, triggered by timer)"
+    },
+    {
+      "name": "audiobook-translation-drain.timer",
+      "type": "system",
+      "expected_state": "inactive",
+      "description": "Daily translation drain timer (installed disabled; operator opt-in)"
+    },
+    {
+      "name": "audiobook-translation-monitor-live.service",
+      "type": "system",
+      "expected_state": "inactive",
+      "description": "Translation monitor, live tier (oneshot, triggered by timer)"
+    },
+    {
+      "name": "audiobook-translation-monitor-live.timer",
+      "type": "system",
+      "expected_state": "active",
+      "description": "Timer for the live-tier translation monitor (every 30 seconds)"
+    },
+    {
+      "name": "audiobook-translation-monitor-sampler.service",
+      "type": "system",
+      "expected_state": "inactive",
+      "description": "Translation monitor, sampler/backlog tier (oneshot, triggered by timer)"
+    },
+    {
+      "name": "audiobook-translation-monitor-sampler.timer",
+      "type": "system",
+      "expected_state": "active",
+      "description": "Timer for the sampler-tier translation monitor (every 5 minutes)"
+    },
+    {
+      "name": "audiobook-translation-reaper.service",
+      "type": "system",
+      "expected_state": "inactive",
+      "description": "Destroys runaway or orphaned translation-drain GPU nodes (oneshot, triggered by timer)"
+    },
+    {
+      "name": "audiobook-translation-reaper.timer",
+      "type": "system",
+      "expected_state": "active",
+      "description": "Timer for the translation reaper (every 10 minutes)"
     }
   ],
   "config_files": [
@@ -311,6 +405,11 @@
       "path": "/etc/logrotate.d/audiobooks",
       "required": false,
       "description": "Log rotation configuration"
+    },
+    {
+      "path": "/etc/tmpfiles.d/audiobooks.conf",
+      "required": false,
+      "description": "Runtime directories (tmpfiles.d; installed from systemd/audiobooks-tmpfiles.conf by a system install)"
     }
   ],
   "data_directories": [

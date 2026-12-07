@@ -152,6 +152,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Every upgrade refreshes the installed `uninstall.sh`; `dev/` no longer ships to production**: `upgrade.sh` copied
+  neither, so an install kept the uninstaller from its first install — with deletions the repo had since made safe,
+  and without the unit directory `/usr/local/lib/systemd/system` (bd `Audiobook-Manager-b49`)
+  - `upgrade.sh` `install_uninstaller` copies it every upgrade; a failed copy is reported among the failed steps.
+    `install.sh` plants it for system and user installs
+  - `dev/` (it starts the dev server) is an `OBSOLETE_ROOT_PATHS` entry: the upgrade removes a stale copy after its
+    backup
+  - `uninstall.sh` removes the command links and the Caddy site, page and status files it installed (a page only
+    when it carries this app's title), reloads Caddy and reports what happened; every deletion goes through a
+    guarded helper. As root it puts the system directories first in `PATH`
+  - `install-manifest.json` lists the services in `systemd/` and the `audiobook-maintenance` command; a test keeps
+    it matched to what the installers install
+  - A failed GitHub-release upgrade no longer says the target is unchanged: it may be in a partial state
+
 - **`audiobook-embed-covers` works on a system install**: the command links straight to `scripts/embed-cover-art.py`,
   whose `python3` shebang is the system interpreter without `mutagen`, so every call — `--help` included — exited 1
   with `mutagen is required`; the script now re-runs itself once under the app venv beside it

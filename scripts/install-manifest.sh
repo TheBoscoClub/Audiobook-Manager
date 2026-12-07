@@ -46,6 +46,12 @@ PHANTOM_PATHS=(
 # there and AUDIOBOOKS_CERTS defaults to it (CONFIG_CANONICAL_DEFAULTS below).
 # scripts/purge-users.sh and scripts/install-hooks.sh are dev-machine tools
 # skipped by the install/upgrade copy loops; an installed copy is a leftover.
+# dev/ is project tooling (start-dev.sh/stop-dev.sh run the dev server, plus its
+# Caddyfile and dev-mode auth key); install.sh never copies it and nothing in an
+# installed app reads it (the dev key is used only under AUDIOBOOKS_DEV_MODE,
+# which a production config never sets). upgrade.sh runs the reconciler after
+# its full-tree backup, so the removed copy survives in the backup
+# (Audiobook-Manager-b49).
 # ---------------------------------------------------------------------------
 OBSOLETE_ROOT_PATHS=(
     "upgrade.sh" # stale root copy; the live one is scripts/upgrade.sh
@@ -64,6 +70,7 @@ OBSOLETE_ROOT_PATHS=(
     "library/.mypy_cache"
     "scripts/purge-users.sh"   # dev tool, deliberately never copied by install/upgrade
     "scripts/install-hooks.sh" # dev tool (git hooks), deliberately never copied
+    "dev"                      # dev-server tooling + dev auth key, never installed (b49)
     # Screenshots committed to the repo root before 6e9abc63 (2026-02-21)
     "codecov-page.png"
     "css-fix-desktop-1280x720.png"
