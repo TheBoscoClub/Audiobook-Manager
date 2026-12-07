@@ -150,6 +150,13 @@ AUDIOBOOKS_HTTPS_ENABLED = "true"
 # Default: 10
 # AUDIOBOOKS_DOWNLOAD_RETRY_PER_DAY="10"
 
+# ASINs the downloader never fetches, e.g. titles you deleted on purpose (the
+# downloader only sees files on disk, so a deleted title would come back).
+# One ASIN per line, first word counts; '#' starts a comment. Missing file = none.
+# Podcasts and shows are skipped without being listed.
+# Default: ${AUDIOBOOKS_VAR_DIR}/audiobook-download-exclude.txt
+# AUDIOBOOKS_DOWNLOAD_EXCLUDE="/var/lib/audiobooks/audiobook-download-exclude.txt"
+
 # Browser rescue route: when the Audible API refuses a book, fetch it through a
 # signed-in Chromium profile instead (scripts/audible-browser-download.py).
 # Off while empty; no default. The directory is a live Audible login: keep it

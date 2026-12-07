@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Root steps down to the `audiobooks` user before any application code runs (bd `Audiobook-Manager-bd38.1`)
 - **`host_downtime` maintenance task**: a window type that announces at its lead time and runs no job, also
   selectable in the Maint Sched tab (bd `Audiobook-Manager-bd38.1`)
+- **Download exclude list** — ASINs in `AUDIOBOOKS_DOWNLOAD_EXCLUDE` (default
+  `${AUDIOBOOKS_VAR_DIR}/audiobook-download-exclude.txt`, one per line, `#` comments) are never downloaded and leave
+  the retry state; the downloader only sees files on disk, so a title deleted on purpose otherwise comes back on the
+  next run (bd `Audiobook-Manager-b0my.8`)
 - **A polling browser reports its player and rejoins by itself**: each fallback poll carries `?state=` and is
   counted as `browsing`, `connected` or `listening`; every poll tick also retries the WebSocket, so a tab that was
   open across an API restart no longer polls forever and holds `audiobook-maintenance status` at `20`
@@ -151,6 +155,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (bd `Audiobook-Manager-vss9`)
 
 ### Fixed
+
+- **Podcast series typed as shows are no longer downloaded** — Audible types some series `Show`, delivered as
+  `Periodical`; the podcast filter tested only `Podcast`, so they passed and sat in the retry state (bd
+  `Audiobook-Manager-b0my.8`)
 
 - **The duplicate finder finishes when a list passes 30 names** — `| head -30` under `pipefail` killed the run with
   SIGPIPE (exit 141) once more than 30 duplicates or same-title files were listed: the dry run failed and `--remove`

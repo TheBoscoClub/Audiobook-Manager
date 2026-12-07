@@ -203,6 +203,8 @@ awk -F'\t' 'NR==1 {for(i=1;i<=NF;i++) if($i=="runtime_length_min") col=i} NR>1 &
 # Podcasts are never downloaded (operator, 2026-12-06). Episodes carry a
 # runtime, so the filter above lets them through; the library API's content
 # type tells them apart. Without it a podcast looks like a book: download nothing.
+# Some podcast series are typed Show, delivered as Periodical (bd
+# Audiobook-Manager-b0my.8); they are skipped the same way.
 true >"$TEMP_DIR/podcast_asins.txt"
 page=1
 while :; do
@@ -217,7 +219,9 @@ import json, sys
 items = json.load(open(sys.argv[1]))["items"]
 with open(sys.argv[2], "a") as out:
     for i in items:
-        if i.get("content_type") == "Podcast" or str(i.get("content_delivery_type", "")).startswith("Podcast"):
+        ctype = i.get("content_type")
+        delivery = str(i.get("content_delivery_type", ""))
+        if ctype in ("Podcast", "Show") or delivery.startswith("Podcast") or delivery == "Periodical":
             out.write(i["asin"] + "\n")
 print(len(items))' "$TEMP_DIR/library_types.json" "$TEMP_DIR/podcast_asins.txt" 2>>"$LOG_FILE"); then
         log "ERROR: Could not read library content types; downloading nothing"
@@ -228,7 +232,21 @@ print(len(items))' "$TEMP_DIR/library_types.json" "$TEMP_DIR/podcast_asins.txt" 
 done
 sort -u "$TEMP_DIR/podcast_asins.txt" -o "$TEMP_DIR/podcast_asins.txt"
 comm -23 "$TEMP_DIR/library_asins.txt" "$TEMP_DIR/podcast_asins.txt" >"$TEMP_DIR/library_books.txt"
-log "Podcasts skipped: $(($(wc -l <"$TEMP_DIR/library_asins.txt") - $(wc -l <"$TEMP_DIR/library_books.txt")))"
+log "Podcasts and shows skipped: $(($(wc -l <"$TEMP_DIR/library_asins.txt") - $(wc -l <"$TEMP_DIR/library_books.txt")))"
+mv -f "$TEMP_DIR/library_books.txt" "$TEMP_DIR/library_asins.txt"
+
+# Titles the installation never wants downloaded, e.g. ones deleted on purpose
+# (bd Audiobook-Manager-b0my.8): one ASIN per line, first word; '#' comments.
+# Without this a deleted title is missing from disk and comes straight back.
+DOWNLOAD_EXCLUDE="${AUDIOBOOKS_DOWNLOAD_EXCLUDE:-$AUDIOBOOKS_VAR_DIR/audiobook-download-exclude.txt}"
+true >"$TEMP_DIR/excluded_asins.txt"
+if [[ -f "$DOWNLOAD_EXCLUDE" && ! -r "$DOWNLOAD_EXCLUDE" ]]; then
+    log "WARNING: cannot read the exclude list $DOWNLOAD_EXCLUDE; nothing excluded"
+elif [[ -f "$DOWNLOAD_EXCLUDE" ]]; then
+    awk '{ sub(/\r$/, "") } $1 ~ /^[0-9A-Z]{10}$/ { print $1 }' "$DOWNLOAD_EXCLUDE" | sort -u >"$TEMP_DIR/excluded_asins.txt"
+fi
+comm -23 "$TEMP_DIR/library_asins.txt" "$TEMP_DIR/excluded_asins.txt" >"$TEMP_DIR/library_books.txt"
+log "Excluded by the installation's list: $(($(wc -l <"$TEMP_DIR/library_asins.txt") - $(wc -l <"$TEMP_DIR/library_books.txt")))"
 mv -f "$TEMP_DIR/library_books.txt" "$TEMP_DIR/library_asins.txt"
 
 AUDIOBOOK_COUNT=$(wc -l <"$TEMP_DIR/library_asins.txt")

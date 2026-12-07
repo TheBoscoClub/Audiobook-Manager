@@ -201,6 +201,7 @@ case "$1" in
       for a in $STUB_LIBRARY; do
         t=Product; d=SinglePartBook
         case " $STUB_PODCASTS " in *" $a "*) t=Podcast; d=PodcastEpisode ;; esac
+        case " $STUB_SHOWS " in *" $a "*) t=Show; d=Periodical ;; esac
         printf '%s{"asin": "%s", "content_type": "%s", "content_delivery_type": "%s"}' "$sep" "$a" "$t" "$d"
         sep=", "
       done
@@ -362,7 +363,7 @@ def test_podcasts_are_never_downloaded_and_leave_the_retry_state(tmp_path: Path)
     assert calls(tmp_path) == ["B000000001"]
     assert "P000000009" not in (var / "audiobook-download-retry.tsv").read_text()
     log = (tmp_path / "data" / "logs" / "audiobook_downloader.log").read_text()
-    assert "Podcasts skipped: 2" in log
+    assert "Podcasts and shows skipped: 2" in log
 
 
 def test_no_downloads_when_podcasts_cannot_be_told_apart(tmp_path: Path):
@@ -370,3 +371,43 @@ def test_no_downloads_when_podcasts_cannot_be_told_apart(tmp_path: Path):
     proc = run_downloader(tmp_path, ["B000000001"], [], {"STUB_API_FAIL": "1"})
     assert proc.returncode != 0
     assert calls(tmp_path) == []
+
+
+def test_shows_are_skipped_like_podcasts(tmp_path: Path):
+    # Audible types some podcast series as Show / Periodical (bd b0my.8):
+    # they passed the Podcast-only filter and sat in the retry state.
+    var = tmp_path / "var"
+    var.mkdir()
+    (var / "audiobook-download-retry.tsv").write_text("S000000009\t2\t1\tLicenseDenied\n")
+    library = ["B000000001", "S000000001", "S000000009"]
+    proc = run_downloader(tmp_path, library, [], {"STUB_SHOWS": "S000000001 S000000009"})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert calls(tmp_path) == ["B000000001"]
+    assert "S000000009" not in (var / "audiobook-download-retry.tsv").read_text()
+    log = (tmp_path / "data" / "logs" / "audiobook_downloader.log").read_text()
+    assert "Podcasts and shows skipped: 2" in log
+
+
+def test_installation_exclude_list_is_never_downloaded(tmp_path: Path):
+    # Titles the operator deleted on purpose stay deleted (bd b0my.8): the
+    # installation lists them, one ASIN per line, comments and junk ignored.
+    var = tmp_path / "var"
+    var.mkdir()
+    (var / "audiobook-download-retry.tsv").write_text("B000000009\t2\t1\tLicenseDenied\n")
+    exclude = tmp_path / "exclude.txt"
+    exclude.write_text("# deleted 2026-12-07\nB000000002  West Cork\n\nB000000009\r\nnot-an-asin\n")
+    library = ["B000000001", "B000000002", "B000000009"]
+    env = {"AUDIOBOOKS_DOWNLOAD_EXCLUDE": str(exclude)}
+    proc = run_downloader(tmp_path, library, [], env)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert calls(tmp_path) == ["B000000001"]
+    assert "B000000009" not in (var / "audiobook-download-retry.tsv").read_text()
+    log = (tmp_path / "data" / "logs" / "audiobook_downloader.log").read_text()
+    assert "Excluded by the installation's list: 2" in log
+
+
+def test_missing_exclude_list_excludes_nothing(tmp_path: Path):
+    env = {"AUDIOBOOKS_DOWNLOAD_EXCLUDE": str(tmp_path / "absent.txt")}
+    proc = run_downloader(tmp_path, ["B000000001", "B000000002"], [], env)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert sorted(calls(tmp_path)) == ["B000000001", "B000000002"]
