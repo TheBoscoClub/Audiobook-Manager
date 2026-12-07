@@ -200,6 +200,37 @@ TOTAL_LIBRARY=$(($(wc -l <"$TEMP_DIR/library.tsv") - 1))
 # Filter out podcasts, newspapers, and other non-audiobook content
 awk -F'\t' 'NR==1 {for(i=1;i<=NF;i++) if($i=="runtime_length_min") col=i} NR>1 && $col != "" {print $1}' "$TEMP_DIR/library.tsv" | sort -u >"$TEMP_DIR/library_asins.txt"
 
+# Podcasts are never downloaded (operator, 2026-12-06). Episodes carry a
+# runtime, so the filter above lets them through; the library API's content
+# type tells them apart. Without it a podcast looks like a book: download nothing.
+true >"$TEMP_DIR/podcast_asins.txt"
+page=1
+while :; do
+    if ! "$AUDIBLE_CMD" api 1.0/library -p num_results=1000 -p "page=$page" \
+        -p response_groups=product_attrs >"$TEMP_DIR/library_types.json" 2>>"$LOG_FILE"; then
+        log "ERROR: Failed to fetch library content types; podcasts cannot be told apart, downloading nothing"
+        notify "Audiobook Downloader" "Failed to fetch library content types" "dialog-error"
+        exit 1
+    fi
+    if ! n=$(python3 -I -c '
+import json, sys
+items = json.load(open(sys.argv[1]))["items"]
+with open(sys.argv[2], "a") as out:
+    for i in items:
+        if i.get("content_type") == "Podcast" or str(i.get("content_delivery_type", "")).startswith("Podcast"):
+            out.write(i["asin"] + "\n")
+print(len(items))' "$TEMP_DIR/library_types.json" "$TEMP_DIR/podcast_asins.txt" 2>>"$LOG_FILE"); then
+        log "ERROR: Could not read library content types; downloading nothing"
+        exit 1
+    fi
+    [[ "$n" -lt 1000 ]] && break
+    page=$((page + 1))
+done
+sort -u "$TEMP_DIR/podcast_asins.txt" -o "$TEMP_DIR/podcast_asins.txt"
+comm -23 "$TEMP_DIR/library_asins.txt" "$TEMP_DIR/podcast_asins.txt" >"$TEMP_DIR/library_books.txt"
+log "Podcasts skipped: $(($(wc -l <"$TEMP_DIR/library_asins.txt") - $(wc -l <"$TEMP_DIR/library_books.txt")))"
+mv -f "$TEMP_DIR/library_books.txt" "$TEMP_DIR/library_asins.txt"
+
 AUDIOBOOK_COUNT=$(wc -l <"$TEMP_DIR/library_asins.txt")
 NON_AUDIOBOOK_COUNT=$((TOTAL_LIBRARY - AUDIOBOOK_COUNT))
 

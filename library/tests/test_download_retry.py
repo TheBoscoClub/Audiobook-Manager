@@ -190,6 +190,23 @@ case "$1" in
     printf 'asin\\ttitle\\truntime_length_min\\n' >"$out"
     for a in $STUB_LIBRARY; do printf '%s\\t%s\\t60\\n' "$a" "${STUB_TITLE:-Book $a}" >>"$out"; done
     ;;
+  api)
+    # library content types, one page; a podcast ASIN is in STUB_PODCASTS
+    [ -n "$STUB_API_FAIL" ] && { echo "error: api unavailable" >&2; exit 1; }
+    page=1
+    for x in "$@"; do case "$x" in page=*) page="${x#page=}" ;; esac; done
+    printf '{"items": ['
+    sep=""
+    if [ "$page" = 1 ]; then
+      for a in $STUB_LIBRARY; do
+        t=Product; d=SinglePartBook
+        case " $STUB_PODCASTS " in *" $a "*) t=Podcast; d=PodcastEpisode ;; esac
+        printf '%s{"asin": "%s", "content_type": "%s", "content_delivery_type": "%s"}' "$sep" "$a" "$t" "$d"
+        sep=", "
+      done
+    fi
+    printf ']}\n'
+    ;;
   download)
     asin=""; prev=""
     for x in "$@"; do [ "$prev" = "--asin" ] && asin="$x"; prev="$x"; done
@@ -330,3 +347,26 @@ def test_bad_pace_setting_falls_back_to_default(tmp_path: Path):
     assert len(calls(tmp_path)) == 10
     log = (tmp_path / "data" / "logs" / "audiobook_downloader.log").read_text()
     assert "not a positive whole number" in log
+
+
+def test_podcasts_are_never_downloaded_and_leave_the_retry_state(tmp_path: Path):
+    # Operator order 2026-12-06: stop downloading podcasts. Episodes carry a
+    # runtime, so the old empty-runtime filter let them through.
+    var = tmp_path / "var"
+    var.mkdir()
+    (var / "audiobook-download-retry.tsv").write_text("P000000009\t2\t1\tLicenseDenied\n")
+    library = ["B000000001", "P000000001", "P000000009"]
+    env = {"STUB_PODCASTS": "P000000001 P000000009"}
+    proc = run_downloader(tmp_path, library, [], env)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert calls(tmp_path) == ["B000000001"]
+    assert "P000000009" not in (var / "audiobook-download-retry.tsv").read_text()
+    log = (tmp_path / "data" / "logs" / "audiobook_downloader.log").read_text()
+    assert "Podcasts skipped: 2" in log
+
+
+def test_no_downloads_when_podcasts_cannot_be_told_apart(tmp_path: Path):
+    # Without the content types a podcast looks like a book: download nothing.
+    proc = run_downloader(tmp_path, ["B000000001"], [], {"STUB_API_FAIL": "1"})
+    assert proc.returncode != 0
+    assert calls(tmp_path) == []

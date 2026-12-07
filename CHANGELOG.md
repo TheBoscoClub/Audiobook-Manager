@@ -67,6 +67,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The downloader no longer downloads podcasts**: `download-new-audiobooks` reads each library item's
+  `content_type` and `content_delivery_type` from the library API (`audible api 1.0/library`) and drops every
+  `Podcast` / `PodcastEpisode` / `PodcastParent` ASIN before choosing what to fetch; episodes carry a runtime, so the
+  old empty-runtime filter let them through, and their retry-state entries now drop out too
+  - The log gains `Podcasts skipped: N`
+  - If the content types cannot be fetched or read, the run downloads nothing and exits 1 — without them a podcast
+    looks like a book
 - **Unit files install to `/usr/local/lib/systemd/system`**: a system install keeps its 23 `audiobook*` unit files in
   the directory systemd searches for administrator-installed units; `/etc/systemd/system` keeps only what belongs to
   the administrator — drop-ins (`<unit>.d/`) and the links `systemctl enable` writes — so a host can version the unit
