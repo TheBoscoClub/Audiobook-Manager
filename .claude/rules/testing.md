@@ -21,7 +21,7 @@ Detail, incidents and reasoning per section: `.claude/docs/rules-reference/testi
 
 After `upgrade.sh`:
 
-1. Every installed command answers `--help` and starts nothing: `sudo /opt/audiobooks/scripts/check-commands-help.sh` → exit 0, no `HUNG:` line, `service main PIDs unchanged` (bd `Audiobook-Manager-h6e`); never a hand-typed loop over the wrappers
+1. Every installed command answers `--help` and starts nothing: `sudo -u audiobooks /opt/audiobooks/scripts/check-commands-help.sh` → exit 0, no `HUNG:` line, `service main PIDs unchanged` (bd `Audiobook-Manager-h6e`); never as root (the service account can rewrite those commands, bd `Audiobook-Manager-mnbr`), never a hand-typed loop over the wrappers
 2. API responds: `curl -s http://localhost:5001/api/system/version`
 3. Web UI loads and buttons work
 

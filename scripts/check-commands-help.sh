@@ -8,18 +8,27 @@
 # Every command answers --help before doing any work (bd Audiobook-Manager-h6e),
 # so this starts nothing; the timeout and the PID check catch one that does.
 #
-# Usage: check-commands-help.sh [BIN_DIR]     (default /usr/local/bin)
-# Exit:  0 all answered and no PID changed; 1 otherwise
+# Usage: sudo -u audiobooks check-commands-help.sh [BIN_DIR]  (default /usr/local/bin)
+# Exit:  0 all answered and no PID changed; 1 otherwise (or run as root)
 # =============================================================================
 
 case "${1:-}" in
     -h | --help)
-        printf 'Usage: %s [BIN_DIR]\n' "${0##*/}"
+        printf 'Usage: sudo -u audiobooks %s [BIN_DIR]\n' "${0##*/}"
         printf '%s\n' 'Run every installed audiobook command with --help (10 s timeout each)' \
             'and check that no audiobook service main PID changed. BIN_DIR defaults to /usr/local/bin.'
         exit 0
         ;;
 esac
+
+# Never as root: the service account can rewrite these commands, so root
+# running them is the path bd Audiobook-Manager-mnbr closes. As audiobooks
+# they run with no more privilege than their owner already has.
+if [[ $EUID -eq 0 ]]; then
+    echo "refusing to run as root: run it as the service account:"
+    echo "  sudo -u audiobooks ${0} ${*}"
+    exit 1
+fi
 
 bin_dir="${1:-/usr/local/bin}"
 units=(audiobook-api audiobook-proxy audiobook-redirect audiobook-converter audiobook-mover
