@@ -38,6 +38,16 @@ LEAKED_ARTIFACTS = [
     ("y.orig", False),
     ("stray.pyc", False),
     ("__pycache__/z.cpython-314.pyc", True),
+    # Test and coverage output a prior sync shipped (Audiobook-Manager-b0my.10)
+    (".mypy_cache/3.14/x.json", True),
+    (".benchmarks/Linux/0001.json", True),
+    ("htmlcov/index.html", True),
+    ("coverage_html/index.html", True),
+    ("coverage.json", False),
+    ("coverage.xml", False),
+    (".coverage", False),
+    ("test-output.log", False),
+    (".test-sandbox/marker", True),
 ]
 
 # (relative path, is_dir) — must SURVIVE (excluded-and-must-persist, or real)
@@ -50,6 +60,9 @@ PROTECTED_ARTIFACTS = [
     ("data/state.json", False),
     ("web-v2/shell.html", False),
     ("backend/api_server.py", False),
+    # shipped on purpose: pytest runs against the deployed library on a VM
+    ("tests/test_x.py", False),
+    ("pytest.ini", False),
 ]
 
 

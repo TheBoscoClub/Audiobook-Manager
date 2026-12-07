@@ -152,6 +152,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Upgrades no longer ship test and coverage output into `library/`**: `.mypy_cache/`, `.benchmarks/`, `htmlcov/`,
+  `coverage_html/` (coverage HTML embeds source), `coverage.json`, `coverage.xml`, `.coverage` and `test-output.log`
+  join `_NEVER_SHIP_EXCLUDES`, and the purge after each library sync removes copies a prior sync left, `.test-sandbox/`
+  included (bd `Audiobook-Manager-b0my.10`)
+  - `library/tests/` and `pytest.ini` still ship: pytest runs against a deployed library on a VM
+
 - **Every upgrade refreshes the installed `uninstall.sh`; `dev/` no longer ships to production**: `upgrade.sh` copied
   neither, so an install kept the uninstaller from its first install — with deletions the repo had since made safe,
   and without the unit directory `/usr/local/lib/systemd/system` (bd `Audiobook-Manager-b49`)

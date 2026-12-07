@@ -100,6 +100,16 @@ _NEVER_SHIP_EXCLUDES=(
     --exclude='*.rej'
     --exclude='*~'
     --exclude='*.swp'
+    # Test and coverage output (Audiobook-Manager-b0my.10). library/tests and
+    # pytest.ini still ship: pytest runs against a deployed library on a VM.
+    --exclude='.mypy_cache'
+    --exclude='.benchmarks'
+    --exclude='htmlcov'
+    --exclude='coverage_html'
+    --exclude='coverage.json'
+    --exclude='coverage.xml'
+    --exclude='.coverage'
+    --exclude='test-output.log'
 )
 
 # -----------------------------------------------------------------------------
@@ -2237,6 +2247,15 @@ _PURGE_DEV_ARTIFACT_NAMES=(
     '__pycache__'
     '.pytest_cache'
     '.ruff_cache'
+    '.mypy_cache'
+    '.benchmarks'
+    'htmlcov'
+    'coverage_html'
+    'coverage.json'
+    'coverage.xml'
+    '.coverage'
+    'test-output.log'
+    '.test-sandbox'
 )
 
 purge_deployed_dev_artifacts() {
@@ -2493,7 +2512,6 @@ do_upgrade() {
                 --exclude='venv'
                 --exclude='venv.pre-upgrade'
                 --exclude='.installed-requirements.txt'
-                --exclude='.coverage'
                 --exclude='audiobooks.db'
                 --exclude='audiobooks-dev.db'
                 --exclude='testdata'

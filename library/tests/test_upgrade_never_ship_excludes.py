@@ -48,6 +48,15 @@ FORBIDDEN_ARTIFACTS = [
     ("lib/audiobook-config.sh.rej", False),
     ("library/backend/api_server.py~", False),
     ("library/backend/.api_server.py.swp", False),
+    # Test and coverage output (Audiobook-Manager-b0my.10): coverage HTML embeds source
+    ("library/.mypy_cache/3.14/x.json", True),
+    ("library/.benchmarks/Linux/0001.json", True),
+    ("library/htmlcov/index.html", True),
+    ("library/coverage_html/index.html", True),
+    ("library/coverage.json", False),
+    ("library/coverage.xml", False),
+    ("library/.coverage", False),
+    ("library/test-output.log", False),
 ]
 
 # Files that MUST survive the sync — an over-broad exclude is also a defect
@@ -59,6 +68,9 @@ REQUIRED_ARTIFACTS = [
     # A real .conf must survive even though *.conf.bak must not.
     "caddy/audiobooks.conf",
     "VERSION",
+    # shipped on purpose: pytest runs against the deployed library on a VM
+    "library/tests/test_x.py",
+    "library/pytest.ini",
 ]
 
 
