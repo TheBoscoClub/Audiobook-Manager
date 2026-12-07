@@ -551,7 +551,7 @@ class TestFindSourceDuplicatesWorkerThread:
         mock_get_tracker.return_value = mock_tracker
 
         mock_rwp.side_effect = _make_side_effect(
-            ["Found 100 files", "[50/100] Comparing...", "duplicate groups: 5"], returncode=0
+            ["Found 100 files", "[50/100] Comparing...", "Duplicates found: 5"], returncode=0
         )
 
         with flask_app.test_client() as client:

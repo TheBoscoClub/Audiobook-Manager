@@ -152,6 +152,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The source-duplicates API removes when asked** — `{"dry_run": false}` ran the finder without `--remove`, so it
+  only ever reported; it now removes the identical copies the finder verifies (only a JSON `false` removes; any other
+  value stays a dry run), reports `removed`, and reads its counts from the finder's summary lines instead of any digit
+  after "duplicate" (bd `Audiobook-Manager-bd38.8`)
 - **The duplicates API never deletes the last copy** — `delete-by-path` deleted whatever paths the client sent; it
   now deletes a file only when another file, listed under the same checksum and not in the request, matches its size
   and first-1 MiB MD5 when read at that moment, and lists the rest as kept; the checksum index skips files it cannot

@@ -518,18 +518,29 @@ def populate_asins_async() -> FlaskResponse:
 _DUP_SCANNING_RE = re.compile(r"(?:Scanning|Checking).*?(\d+)")
 _DUP_PROGRESS_RE = re.compile(r"\[(\d+)/(\d+)\]")
 _DUP_FOUND_RE = re.compile(r"Found\s*(\d+)\s*(?:files|sources)")
-_DUPLICATE_RE = re.compile(r"(?:duplicate|dup).*?(\d+)", re.I)
+# The script's own summary lines (scripts/find-duplicate-sources), read exactly:
+# a loose "duplicate...digit" pattern took digits from paths and sizes.
+_DUP_COUNT_RE = re.compile(r"^Duplicates found:\s*(\d+)\s*$")
+_DUP_REMOVED_RE = re.compile(r"^Removed (\d+) duplicate files")
 
 
 def _find_duplicates_work(tracker, operation_id, *, dry_run):
     """Worker for find-source-duplicates async operation."""
     script_path = _resolve_script("find-duplicate-sources", _project_root)
     state = _ProgressState(5)
-    counters = {"duplicates": 0, "scanned": 0}
+    counters = {"duplicates": 0, "removed": 0, "scanned": 0}
 
     def on_line(line):
         line = line.strip()
         if not line:
+            return
+        summary = _DUP_COUNT_RE.match(line)
+        if summary:
+            counters["duplicates"] = int(summary.group(1))
+            return
+        removed = _DUP_REMOVED_RE.match(line)
+        if removed:
+            counters["removed"] = int(removed.group(1))
             return
         if _parse_ratio_progress(
             line,
@@ -551,14 +562,10 @@ def _find_duplicates_work(tracker, operation_id, *, dry_run):
         found = _extract_count(line, _DUP_FOUND_RE)
         if found is not None:
             tracker.update_progress(operation_id, 20, f"Found {found} source files to analyze")
-            return
-        dups = _extract_count(line, _DUPLICATE_RE)
-        if dups is not None:
-            counters["duplicates"] = dups
 
-    cmd = ["bash", str(script_path)]
-    if dry_run:
-        cmd.append("--dry-run")
+    # --remove deletes only identical copies (same extension, size, first-MiB
+    # MD5); operator decision 2026-12-07, bd Audiobook-Manager-bd38.8
+    cmd = ["bash", str(script_path), "--dry-run" if dry_run else "--remove"]
 
     tracker.update_progress(operation_id, 5, "Scanning source directory...")
     result = run_with_progress(
@@ -574,6 +581,7 @@ def _find_duplicates_work(tracker, operation_id, *, dry_run):
         result,
         {
             "duplicates_found": counters["duplicates"],
+            "removed": counters["removed"],
             "dry_run": dry_run,
             "output": result["output"],
         },
@@ -584,9 +592,14 @@ def _find_duplicates_work(tracker, operation_id, *, dry_run):
 @utilities_ops_maintenance_bp.route("/api/utilities/find-source-duplicates-async", methods=["POST"])
 @admin_if_enabled
 def find_source_duplicates_async() -> FlaskResponse:
-    """Find duplicate source files (.aaxc/.aax) with progress tracking."""
-    data = request.get_json() or {}
-    dry_run = data.get("dry_run", True)
+    """Find duplicate source files (.aaxc/.aax) with progress tracking.
+
+    ``{"dry_run": false}`` removes the duplicates found (identical copies only);
+    any other value, or none, reports without removing.
+    """
+    data = request.get_json(silent=True) or {}
+    # Only a JSON boolean false removes files; anything else is a dry run.
+    dry_run = data.get("dry_run", True) is not False
 
     def work(tracker, operation_id):
         _find_duplicates_work(tracker, operation_id, dry_run=dry_run)
