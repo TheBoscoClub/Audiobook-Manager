@@ -46,9 +46,9 @@ def _slice(text: str, start_marker: str, end_marker: str) -> str:
 
 
 def _gate_functions() -> str:
-    """Extract the real generate_preflight + validate_preflight from upgrade.sh."""
+    """Extract the real preflight writers + generate_preflight + validate_preflight from upgrade.sh."""
     text = UPGRADE_SH.read_text()
-    return _slice(text, "generate_preflight() {", "# Deployed-tree dev-artifact purge")
+    return _slice(text, "_ensure_preflight_control_dir() {", "# Deployed-tree dev-artifact purge")
 
 
 class TestPreflightGateBehaviour:

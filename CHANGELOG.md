@@ -265,8 +265,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `audiobooks` (`runuser`), the control directory is refused if it is a symlink and is only created when missing, and
   the Caddy status mirror is written only into a directory no one but the helper's own user can write
   (bd `Audiobook-Manager-ur75.4`)
-  - `upgrade.sh`'s preflight report, which the helper's root run writes into the same directory, is now written
-    and renamed into place by `audiobooks` too; the directory, when created, is chowned without following links
+  - `upgrade.sh`'s preflight report (both the project and the GitHub `--check` paths), which the helper's root run
+    writes into the same directory, is now written and renamed into place by `audiobooks` too; the directory, when
+    created, is chowned without following links
 
 - **Docker `openssl` pin advanced to the current Trixie security level**: `Docker Build Check` failed because
   Debian replaced `3.5.7-1~deb13u3`; pinned `3.5.10-1~deb13u1`, re-captured against the digest in `FROM` (the other

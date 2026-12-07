@@ -1997,6 +1997,43 @@ audit_and_cleanup() {
 # Preflight Check System
 # -----------------------------------------------------------------------------
 
+# The control directory belongs to the service account (the API writes upgrade
+# requests there). Root (the web upgrade helper runs this script) and sudo
+# never write, chmod or chown there by path: a symlink the account plants
+# between two calls would aim them at any file (bd Audiobook-Manager-ur75.4).
+
+# _ensure_preflight_control_dir VAR_DIR CONTROL_DIR — create it if missing,
+# owned by the service account; chown -h never follows a planted symlink.
+_ensure_preflight_control_dir() {
+    local var_dir="$1" control_dir="$2"
+    [[ -d "$control_dir" ]] && return 0
+    if [[ ! -w "$var_dir" ]]; then
+        sudo mkdir -p "$control_dir"
+        sudo chown -h audiobooks:audiobooks "$control_dir" 2>/dev/null || true
+    else
+        mkdir -p "$control_dir"
+        if [[ $EUID -eq 0 ]]; then chown -h audiobooks:audiobooks "$control_dir"; fi
+    fi
+}
+
+# _write_preflight_report CONTROL_DIR PREFLIGHT_FILE TMP_FILE — the writer of
+# the control directory (the service account, unless the caller can write it
+# and is not root) puts the report in a temp file there and renames it into
+# place; TMP_FILE is removed.
+_write_preflight_report() {
+    local control_dir="$1" preflight_file="$2" tmp_file="$3"
+    # shellcheck disable=SC2016  # expands in the inner shell
+    local write='t=$(mktemp "$1/.upgrade-preflight.XXXXXX") && cat >"$t" && chmod 644 "$t" && mv -fT "$t" "$2"'
+    if [[ $EUID -eq 0 ]]; then
+        runuser -u audiobooks -- bash -c "$write" _ "$control_dir" "$preflight_file" <"$tmp_file"
+    elif [[ ! -w "$control_dir" ]]; then
+        sudo -u audiobooks bash -c "$write" _ "$control_dir" "$preflight_file" <"$tmp_file"
+    else
+        bash -c "$write" _ "$control_dir" "$preflight_file" <"$tmp_file"
+    fi
+    rm -f "${tmp_file:?}"
+}
+
 generate_preflight() {
     # Generate a preflight report for the pending upgrade.
     # Writes JSON to ${AUDIOBOOKS_VAR_DIR}/.control/upgrade-preflight.json.
@@ -2103,17 +2140,7 @@ generate_preflight() {
     fi
 
     # Ensure control directory exists
-    # (owned by the service account, which writes the report below; chown -h
-    # never follows a symlink planted in its place)
-    if [[ ! -d "$control_dir" ]]; then
-        if [[ ! -w "$var_dir" ]]; then
-            sudo mkdir -p "$control_dir"
-            sudo chown -h audiobooks:audiobooks "$control_dir" 2>/dev/null || true
-        else
-            mkdir -p "$control_dir"
-            [[ $EUID -eq 0 ]] && chown -h audiobooks:audiobooks "$control_dir"
-        fi
-    fi
+    _ensure_preflight_control_dir "$var_dir" "$control_dir"
 
     local timestamp
     timestamp=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
@@ -2144,20 +2171,7 @@ generate_preflight() {
         "$files_changed" \
         "$warnings" >"$tmp_file"
 
-    # The control directory belongs to the service account: root (the web
-    # upgrade helper) or sudo never writes, chmods or chowns there by path,
-    # since a symlink planted between two calls would redirect them (bd
-    # Audiobook-Manager-ur75.4). Anyone else who cannot write it hands the
-    # report to the service account, which writes it and renames it into place.
-    local _write_preflight='t=$(mktemp "$1/.upgrade-preflight.XXXXXX") && cat >"$t" && chmod 644 "$t" && mv -fT "$t" "$2"'
-    if [[ $EUID -eq 0 ]]; then
-        runuser -u audiobooks -- bash -c "$_write_preflight" _ "$control_dir" "$preflight_file" <"$tmp_file"
-    elif [[ ! -w "$control_dir" ]]; then
-        sudo -u audiobooks bash -c "$_write_preflight" _ "$control_dir" "$preflight_file" <"$tmp_file"
-    else
-        bash -c "$_write_preflight" _ "$control_dir" "$preflight_file" <"$tmp_file"
-    fi
-    rm -f "${tmp_file:?}"
+    _write_preflight_report "$control_dir" "$preflight_file" "$tmp_file"
 
     echo -e "${BLUE}Preflight report written: $preflight_file${NC}"
     echo "  Source:          $source_id"
@@ -2699,7 +2713,7 @@ do_upgrade() {
                     local stream_audio="${AUDIOBOOKS_STREAMING_AUDIO_DIR:-${var_dir}/streaming-audio}"
                     local stream_subtitles="${AUDIOBOOKS_STREAMING_SUBTITLES_DIR:-${var_dir}/streaming-subtitles}"
                     sudo mkdir -p "${var_dir}/.control" "${var_dir}/.run" "$staging" "$stream_audio" "$stream_subtitles"
-                    sudo chown audiobooks:audiobooks "${var_dir}/.control" "${var_dir}/.run" "$staging" "$stream_audio" "$stream_subtitles"
+                    sudo chown -h audiobooks:audiobooks "${var_dir}/.control" "${var_dir}/.run" "$staging" "$stream_audio" "$stream_subtitles"
                     sudo chmod 755 "${var_dir}/.control"
                     sudo chmod 775 "${var_dir}/.run" "$staging"
                     sudo chmod 750 "$stream_audio"
@@ -3974,14 +3988,7 @@ do_github_upgrade() {
         local control_dir="${var_dir}/.control"
         local preflight_file="${control_dir}/upgrade-preflight.json"
 
-        if [[ ! -d "$control_dir" ]]; then
-            if [[ ! -w "$var_dir" ]]; then
-                sudo mkdir -p "$control_dir"
-                sudo chown audiobooks:audiobooks "$control_dir" 2>/dev/null || true
-            else
-                mkdir -p "$control_dir"
-            fi
-        fi
+        _ensure_preflight_control_dir "$var_dir" "$control_dir"
 
         local is_major="false"
         local cur_major new_major
@@ -4015,14 +4022,7 @@ do_github_upgrade() {
             "$is_major" \
             "$is_major" >"$tmp_file"
 
-        if [[ ! -w "$control_dir" ]]; then
-            sudo mv "$tmp_file" "$preflight_file"
-            sudo chown audiobooks:audiobooks "$preflight_file" 2>/dev/null || true
-            sudo chmod 644 "$preflight_file"
-        else
-            mv "$tmp_file" "$preflight_file"
-            chmod 644 "$preflight_file"
-        fi
+        _write_preflight_report "$control_dir" "$preflight_file" "$tmp_file"
 
         echo -e "${BLUE}Preflight report written: $preflight_file${NC}"
         return 0

@@ -92,7 +92,9 @@ def test_caddy_mirror_only_into_a_directory_no_one_else_can_write(tmp_path: Path
 def test_upgrade_sh_writes_the_preflight_report_as_the_service_account():
     # upgrade.sh runs as root under the helper; it must not mv/chmod/chown by path in .control
     text = (HELPER.parents[1] / "upgrade.sh").read_text()
-    start = text.index("generate_preflight() {")
+    # no path operation on the report anywhere (generate_preflight and the GitHub --check branch)
+    assert not re.search(r'\b(chmod|chown|mv)\b[^\n]*"\$preflight_file"', text)
+    assert text.count('_write_preflight_report "$control_dir" "$preflight_file" "$tmp_file"') == 2
+    start = text.index("_write_preflight_report() {")
     body = text[start : text.index("\n}\n", start)]
-    assert not re.search(r'\b(chmod|chown|mv)\b[^\n]*"\$preflight_file"', body), body
-    assert 'runuser -u audiobooks -- bash -c "$_write_preflight"' in body
+    assert 'runuser -u audiobooks -- bash -c "$write"' in body
