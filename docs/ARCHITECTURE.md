@@ -2029,6 +2029,16 @@ The web UI cannot run upgrades directly (Flask runs as `audiobooks` user, upgrad
 
 **Lifecycle ownership**: The helper process (`upgrade-helper-process`) owns the full 9-step lifecycle. `upgrade.sh` is invoked with `--skip-service-lifecycle` so it only handles file sync, venv rebuild, and config migrations. The helper handles service stop/start, backup, and verification.
 
+**Helper trust boundary**: the request file comes from the API, which runs as the service account, so the helper treats
+it and everything the service account can write as untrusted:
+
+- a `project` source is accepted only if its path is canonical (no symlink in it) and the service account can write
+  nothing in the tree or above it (`_project_tree_trusted`; dangling links must point inside the tree), checked before
+  any service stops; the refusal message reaches the UI through the status file
+- root never opens, chowns or chmods by path inside `.control`: the request is read and the status file written as the
+  service account (`runuser`), and `upgrade.sh` writes the preflight report the same way
+- the Caddy status mirror is written only into a directory owned by the helper's user that no one else can write
+
 **9-step lifecycle stages**:
 
 1. `preflight_recheck` — Re-validate preflight checks
@@ -2048,7 +2058,8 @@ Upgrades require a valid preflight check before execution (unless `--force`). In
 ```text
 GET /api/system/upgrade/preflight
   → Runs disk space, version, dependency checks
-  → Writes result JSON to .run/upgrade-preflight.json
+  → Writes result JSON to .control/upgrade-preflight.json (written by the service
+    account even when upgrade.sh runs as root; see Helper trust boundary)
   → Returns check results + staleness timestamp
 
 POST /api/system/upgrade
