@@ -3570,17 +3570,41 @@ _count_links_outside_prefix() {
     echo "$count"
 }
 
-# _tree_key_readable_by_proxy TARGET CERT_DIR — a TLS key inside the
-# root:root install tree (the default library/certs) must stay readable to
-# the proxy, which runs as the service account: root:audiobooks 0640. Call it
-# after every chown of the tree (bd Audiobook-Manager-mnbr).
+# _live_cert_dir TARGET — the cert dir the proxy loads its key from: the
+# installed config library sourced in a clean environment, as the proxy's
+# config resolves it (same audiobooks.conf, same library/certs default). Prints
+# nothing when it cannot be resolved.
+_live_cert_dir() {
+    local dir
+    dir=$(sudo env -i PATH=/usr/bin:/bin HOME=/root bash -c \
+        'source "$1/lib/audiobook-config.sh" >/dev/null 2>&1 || exit 1; printf "%s" "${AUDIOBOOKS_CERTS:-}"' \
+        _ "$1" 2>/dev/null) || dir=""
+    [[ "$dir" == /* ]] && printf '%s\n' "${dir%/}"
+    return 0
+}
+
+# _tree_key_readable_by_proxy TARGET — after any chown of the root:root tree:
+# the key the proxy uses, when it is inside the tree, is root:audiobooks 0640
+# (the proxy runs as the service account); a key left in library/certs when the
+# proxy loads one elsewhere is stale and becomes root:root 0600. If the cert dir
+# cannot be resolved the in-tree key stays readable, so the proxy keeps working.
+# A symlinked key or certs dir is never touched (chgrp/chmod would follow it).
+# bd Audiobook-Manager-mnbr, ur75.5.
 _tree_key_readable_by_proxy() {
-    local target="$1" cert_dir="$2" key
-    for key in "$cert_dir/server.key" "$target/library/certs/server.key"; do
-        if [[ -f "$key" && "$key" == "$target"/* ]]; then
-            sudo chgrp audiobooks "$key" && sudo chmod 640 "$key"
-        fi
-    done
+    local target="$1" live intree_dir intree
+    live=$(_live_cert_dir "$target")
+    intree_dir="$target/library/certs"
+    intree="$intree_dir/server.key"
+    if [[ -n "$live" && "$live" == "$target"/* && "$live" != "$intree_dir" ]] &&
+        [[ -f "$live/server.key" && ! -L "$live/server.key" && ! -L "$live" ]]; then
+        sudo chgrp audiobooks "$live/server.key" && sudo chmod 640 "$live/server.key"
+    fi
+    [[ -f "$intree" && ! -L "$intree" && ! -L "$intree_dir" ]] || return 0
+    if [[ -z "$live" || "$live" == "$intree_dir" ]]; then
+        sudo chgrp audiobooks "$intree" && sudo chmod 640 "$intree"
+    else
+        sudo chown root:root "$intree" && sudo chmod 600 "$intree"
+    fi
 }
 
 verify_installation_permissions() {
@@ -3609,20 +3633,23 @@ verify_installation_permissions() {
         # Extension-less shebang scripts under scripts/ (e.g. audiobook-api).
         # These back the /usr/local/bin/audiobook-* symlinks. Left at 644 the
         # reconciler reports 20 "missing wrapper" drift items on every upgrade.
-        if [[ -d "$target_dir/scripts" ]]; then
+        # converter/ too: AAXtoMP3 is run by the converter (bd ur75.5).
+        local _exec_dir
+        for _exec_dir in "$target_dir/scripts" "$target_dir/converter"; do
+            [[ -d "$_exec_dir" ]] || continue
             while IFS= read -r -d '' _f; do
                 if sudo head -c 2 "$_f" 2>/dev/null | grep -q '^#!'; then
                     sudo chmod 755 "$_f"
                 fi
-            done < <(sudo find "$target_dir/scripts" -maxdepth 2 -type f -print0)
-        fi
+            done < <(sudo find "$_exec_dir" -maxdepth 2 -type f -print0)
+        done
         [[ -d "$target_dir/library/venv/bin" ]] && sudo find "$target_dir/library/venv/bin" -type f -exec chmod 755 {} +
         [[ -d "$target_dir/library/audible-venv/bin" ]] && sudo find "$target_dir/library/audible-venv/bin" -type f -exec chmod 755 {} +
         local _cert_dir="${AUDIOBOOKS_CERTS:-/etc/audiobooks/certs}"
         local _var_dir="${AUDIOBOOKS_VAR_DIR:-/var/lib/audiobooks}"
         local _config_dir="${AUDIOBOOKS_CONFIG_DIR:-/etc/audiobooks}"
         [[ -f "$_cert_dir/server.key" ]] && sudo chmod 640 "$_cert_dir/server.key"
-        _tree_key_readable_by_proxy "$target_dir" "$_cert_dir"
+        _tree_key_readable_by_proxy "$target_dir"
         # Certificate is public content, but 0644 is the correct install mode;
         # this pass corrects a cert left at 0755 by a permissive umask or a
         # mode-preserving copy. (Matches install.sh's normalization.)
@@ -3687,12 +3714,12 @@ verify_installation_permissions() {
         # in-tree TLS key is root:audiobooks on purpose — not counted)
         local wrong_owner
         wrong_owner=$(sudo find "$target_dir" \( ! -user root -o ! -group root \) \
-            ! \( -path "$target_dir/library/certs/server.key" -user root -group audiobooks \) 2>/dev/null | wc -l)
+            ! \( -name server.key -user root -group audiobooks \) 2>/dev/null | wc -l)
 
         if [[ "$wrong_owner" -gt 0 ]]; then
             echo -e "${YELLOW}fixing $wrong_owner files/dirs${NC}"
             sudo chown -R root:root "$target_dir"
-            _tree_key_readable_by_proxy "$target_dir" "${AUDIOBOOKS_CERTS:-/etc/audiobooks/certs}"
+            _tree_key_readable_by_proxy "$target_dir"
             issues_found=$((issues_found + 1))
         else
             echo -e "${GREEN}OK${NC}"

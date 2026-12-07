@@ -955,13 +955,16 @@ verify_installation_permissions() {
         # Extension-less shebang scripts under scripts/ (e.g. audiobook-api,
         # audiobook-config). These are the canonical targets of /usr/local/bin
         # symlinks — if left at 644 the reconciler reports "missing wrapper".
-        if [[ -d "$APP_DIR/scripts" ]]; then
+        # converter/ too: AAXtoMP3 is run by the converter (bd ur75.5).
+        local _exec_dir
+        for _exec_dir in "$APP_DIR/scripts" "$APP_DIR/converter"; do
+            [[ -d "$_exec_dir" ]] || continue
             while IFS= read -r -d '' _f; do
                 if sudo head -c 2 "$_f" 2>/dev/null | grep -q '^#!'; then
                     sudo chmod 755 "$_f"
                 fi
-            done < <(sudo find "$APP_DIR/scripts" -maxdepth 2 -type f -print0)
-        fi
+            done < <(sudo find "$_exec_dir" -maxdepth 2 -type f -print0)
+        done
         [[ -d "$APP_DIR/library/venv/bin" ]] && sudo find "$APP_DIR/library/venv/bin" -type f -exec chmod 755 {} +
         [[ -d "$APP_DIR/library/audible-venv/bin" ]] && sudo find "$APP_DIR/library/audible-venv/bin" -type f -exec chmod 755 {} +
         # Sensitive files: tighter modes

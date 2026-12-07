@@ -84,9 +84,7 @@ def test_a_tls_key_inside_the_tree_stays_readable_to_the_proxy():
     # applied after the normalising chown and after the check's re-chown, and
     # the check does not count the key as wrong (it would re-chown it away)
     assert body.count("_tree_key_readable_by_proxy ") == 2
-    assert '-path "$target_dir/library/certs/server.key" -user root -group audiobooks' in body
-    fn = _fn(UPGRADE, "_tree_key_readable_by_proxy")
-    assert '"$target/library/certs/server.key"' in fn
-    assert 'sudo chgrp audiobooks "$key" && sudo chmod 640 "$key"' in fn
+    assert "! \\( -name server.key -user root -group audiobooks \\)" in body
+    # behaviour of the helper itself: test_upgrade_tree_key_perms.py
     assert 'sudo chgrp audiobooks "$_tree_key" && sudo chmod 640 "$_tree_key"' in INSTALL
     assert 'sudo chown root:audiobooks "${CERT_DIR}/server.key"' in INSTALL

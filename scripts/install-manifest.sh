@@ -80,6 +80,29 @@ OBSOLETE_ROOT_PATHS=(
     "css-fix-tablet-768x1024.png"
     "vm-e2e-main-library.png"
     "vm-e2e-my-library-tab.png"
+    # Dev leftovers from pre-manifest full-tree installs (bd ur75.5): nothing
+    # copies, reads or creates them in an install
+    "CLAUDE.md"
+    "AUDIT_REPORT_2026-02-20.md"
+    ".exit.timestamp"
+    "exit.20260222-230653"
+    ".autonomous-monitor.log"
+    ".backport-skip"
+    ".session-count"
+    "config.dev.env"
+    ".env.test"
+    ".coveragerc"
+    ".playwright-mcp"
+    "production-verify-cache-bust.png"
+    "production-verify-edit-profile-modal.png"
+    "test-results.json"
+    "coverage.json"
+    "vm-test-manifest.json"
+    "dist"
+    ".markdownlintignore"
+    ".markdownlint.json"
+    ".shellcheckrc"
+    ".yamllint.yml"
 )
 
 # ---------------------------------------------------------------------------

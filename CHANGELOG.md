@@ -259,6 +259,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   root (bd `Audiobook-Manager-mnbr`)
   - A TLS key kept inside the tree (the default `library/certs`) is `root:audiobooks` 0640, so the proxy, which
     runs as the service account, can still read it
+  - A TLS key left in `library/certs` when the proxy loads its key from elsewhere is locked to `root:root` 0600;
+    the cert dir in use is resolved from the installed config, and a symlinked key is never touched
+    (bd `Audiobook-Manager-ur75.5`)
+  - Dev leftovers from old full-tree installs (`CLAUDE.md`, audit reports, Playwright and coverage output, `dist/`)
+    are removed from the install root, and `converter/AAXtoMP3` is installed executable
 
 - **A GitHub upgrade installs only a verified release of the expected repository**: the repository came from
   `.release-info` in the install tree, which the service account can write, and the tarball was extracted unchecked,
