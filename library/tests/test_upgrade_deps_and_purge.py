@@ -444,11 +444,9 @@ def _stub_upgrade(inst: Path, body: str) -> None:
 def test_noop_path_removes_caddy_mirror_keeps_control_status(tmp_path):
     env, control, mirror, inst = _helper_env(tmp_path)
     _stub_upgrade(inst, 'echo "Already at version 1.2.3"; exit 1\n')
-    proj = tmp_path / "proj"
-    proj.mkdir()
-    (control / "upgrade-request").write_text(
-        f'{{"type": "upgrade_check", "source": "project", "project_path": "{proj}"}}'
-    )
+    # github source: the project source's trust check needs the real service
+    # account (absent on CI); the stub upgrade.sh answers either way
+    (control / "upgrade-request").write_text('{"type": "upgrade_check", "source": "github"}')
     proc = subprocess.run(
         ["bash", str(HELPER)], env=env, capture_output=True, text=True, timeout=60
     )
@@ -491,11 +489,9 @@ def test_absent_caddy_dir_is_not_an_error(tmp_path):
 def test_sigterm_removes_caddy_mirror(tmp_path):
     env, control, mirror, inst = _helper_env(tmp_path)
     _stub_upgrade(inst, "sleep 2\nexit 0\n")
-    proj = tmp_path / "proj"
-    proj.mkdir()
-    (control / "upgrade-request").write_text(
-        f'{{"type": "upgrade_check", "source": "project", "project_path": "{proj}"}}'
-    )
+    # github source: the project source's trust check needs the real service
+    # account (absent on CI); the stub upgrade.sh answers either way
+    (control / "upgrade-request").write_text('{"type": "upgrade_check", "source": "github"}')
     p = subprocess.Popen(
         ["bash", str(HELPER)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE
     )
@@ -809,11 +805,9 @@ def test_caddy_dir_placeholder_substitution_yields_old_text_by_default():
 def test_noop_path_does_not_sleep_even_with_long_delay(tmp_path):
     env, control, mirror, inst = _helper_env(tmp_path)  # delay env = 30
     _stub_upgrade(inst, 'echo "Already at version 1.2.3"; exit 1\n')
-    proj = tmp_path / "proj"
-    proj.mkdir()
-    (control / "upgrade-request").write_text(
-        f'{{"type": "upgrade_check", "source": "project", "project_path": "{proj}"}}'
-    )
+    # github source: the project source's trust check needs the real service
+    # account (absent on CI); the stub upgrade.sh answers either way
+    (control / "upgrade-request").write_text('{"type": "upgrade_check", "source": "github"}')
     t0 = time.monotonic()
     subprocess.run(["bash", str(HELPER)], env=env, capture_output=True, text=True, timeout=60)
     assert time.monotonic() - t0 < 10, "non-success path slept (would lose a queued request)"
