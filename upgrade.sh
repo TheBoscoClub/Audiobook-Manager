@@ -3570,6 +3570,19 @@ _count_links_outside_prefix() {
     echo "$count"
 }
 
+# _tree_key_readable_by_proxy TARGET CERT_DIR — a TLS key inside the
+# root:root install tree (the default library/certs) must stay readable to
+# the proxy, which runs as the service account: root:audiobooks 0640. Call it
+# after every chown of the tree (bd Audiobook-Manager-mnbr).
+_tree_key_readable_by_proxy() {
+    local target="$1" cert_dir="$2" key
+    for key in "$cert_dir/server.key" "$target/library/certs/server.key"; do
+        if [[ -f "$key" && "$key" == "$target"/* ]]; then
+            sudo chgrp audiobooks "$key" && sudo chmod 640 "$key"
+        fi
+    done
+}
+
 verify_installation_permissions() {
     # Verify that installed files have correct permissions and ownership
     local target_dir="$1"
@@ -3609,15 +3622,7 @@ verify_installation_permissions() {
         local _var_dir="${AUDIOBOOKS_VAR_DIR:-/var/lib/audiobooks}"
         local _config_dir="${AUDIOBOOKS_CONFIG_DIR:-/etc/audiobooks}"
         [[ -f "$_cert_dir/server.key" ]] && sudo chmod 640 "$_cert_dir/server.key"
-        # A TLS key inside the (now root:root) tree — the default
-        # library/certs — must stay readable to the proxy, which runs as the
-        # service account: root:audiobooks 0640 (bd Audiobook-Manager-mnbr)
-        local _tree_key
-        for _tree_key in "$_cert_dir/server.key" "$target_dir/library/certs/server.key"; do
-            if [[ -f "$_tree_key" && "$_tree_key" == "$target_dir"/* ]]; then
-                sudo chgrp audiobooks "$_tree_key" && sudo chmod 640 "$_tree_key"
-            fi
-        done
+        _tree_key_readable_by_proxy "$target_dir" "$_cert_dir"
         # Certificate is public content, but 0644 is the correct install mode;
         # this pass corrects a cert left at 0755 by a permissive umask or a
         # mode-preserving copy. (Matches install.sh's normalization.)
@@ -3678,13 +3683,16 @@ verify_installation_permissions() {
     # For system installations, verify ownership is root:root for ENTIRE installation
     if [[ "$is_system" == "true" ]]; then
         echo -n "  Checking ownership (root:root)... "
-        # Check for files not owned by root in the entire installation
+        # Check for files not owned by root in the entire installation (an
+        # in-tree TLS key is root:audiobooks on purpose — not counted)
         local wrong_owner
-        wrong_owner=$(sudo find "$target_dir" \( ! -user root -o ! -group root \) 2>/dev/null | wc -l)
+        wrong_owner=$(sudo find "$target_dir" \( ! -user root -o ! -group root \) \
+            ! \( -path "$target_dir/library/certs/server.key" -user root -group audiobooks \) 2>/dev/null | wc -l)
 
         if [[ "$wrong_owner" -gt 0 ]]; then
             echo -e "${YELLOW}fixing $wrong_owner files/dirs${NC}"
             sudo chown -R root:root "$target_dir"
+            _tree_key_readable_by_proxy "$target_dir" "${AUDIOBOOKS_CERTS:-/etc/audiobooks/certs}"
             issues_found=$((issues_found + 1))
         else
             echo -e "${GREEN}OK${NC}"
