@@ -2038,6 +2038,11 @@ it and everything the service account can write as untrusted:
 - root never opens, chowns or chmods by path inside `.control`: the request is read and the status file written as the
   service account (`runuser`), and `upgrade.sh` writes the preflight report the same way
 - the Caddy status mirror is written only into a directory owned by the helper's user that no one else can write
+- a `github` source installs only a verified release of the expected repository: `.release-info` (in the install tree)
+  names the repository only when root owns it and its directory and no one else can write either; the API URL is
+  always built from the validated name; the download must be that repository's release asset; and the tarball's
+  sha256 must match GitHub's asset digest (or the release's `.sha256` file) before anything is extracted.
+  `bootstrap-install.sh` verifies the same `.sha256`
 
 **9-step lifecycle stages**:
 

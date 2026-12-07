@@ -277,7 +277,8 @@ AUTO_YES=false                   # Skip confirmation prompts (--yes/-y)
 MAJOR_VERSION=false              # Force venv rebuild + config migration + service enablement
 SKIP_SERVICE_LIFECYCLE=false     # Internal: caller (upgrade-helper) manages service start/stop
 
-# GitHub configuration (loaded from .release-info or defaults)
+# GitHub configuration (repository from a protected .release-info, else these;
+# the API URL is always derived from the repository — load_release_info)
 GITHUB_REPO="TheBoscoClub/Audiobook-Manager"
 GITHUB_API="https://api.github.com/repos/TheBoscoClub/Audiobook-Manager"
 
@@ -3746,11 +3747,15 @@ verify_installation_permissions() {
 # -----------------------------------------------------------------------------
 
 load_release_info() {
-    # Load GitHub configuration from installation's .release-info file
+    # Load the GitHub repository from the installation's .release-info file.
+    # The web upgrade helper runs this as root and installs what it downloads,
+    # so the file counts only when root owns it and its directory and no one
+    # else can write either (bd Audiobook-Manager-ur75.3); otherwise the
+    # built-in repository is used. The API URL is always built from a
+    # validated repository name, never taken from the file.
     local target="$1"
 
-    # Try multiple possible locations
-    local info_file=""
+    local info_file="" loc
     for loc in "$target/.release-info" "$target/../.release-info" "/opt/audiobooks/.release-info"; do
         if [[ -f "$loc" ]]; then
             info_file="$loc"
@@ -3760,22 +3765,24 @@ load_release_info() {
 
     if [[ -z "$info_file" ]]; then
         echo -e "${YELLOW}No .release-info found, using defaults${NC}"
-        return 0
-    fi
-
-    # Parse JSON (jq if available, grep/sed fallback)
-    if command -v jq &>/dev/null; then
-        local repo=$(jq -r '.github_repo // empty' "$info_file" 2>/dev/null)
-        local api=$(jq -r '.github_api // empty' "$info_file" 2>/dev/null)
-        [[ -n "$repo" ]] && GITHUB_REPO="$repo"
-        [[ -n "$api" ]] && GITHUB_API="$api"
+    elif [[ -L "$info_file" ]] \
+        || [[ -z "$(find "$info_file" -maxdepth 0 -user root ! -perm /022 -print 2>/dev/null)" ]] \
+        || [[ -z "$(find "$(dirname -- "$info_file")" -maxdepth 0 -user root ! -perm /022 -print 2>/dev/null)" ]]; then
+        echo -e "${YELLOW}Ignoring ${info_file}: it or its directory is not root-owned and protected; using defaults${NC}"
     else
-        # Fallback parsing without jq
-        local repo=$(grep '"github_repo"' "$info_file" | sed 's/.*: *"\([^"]*\)".*/\1/')
-        local api=$(grep '"github_api"' "$info_file" | sed 's/.*: *"\([^"]*\)".*/\1/')
-        [[ -n "$repo" ]] && GITHUB_REPO="$repo"
-        [[ -n "$api" ]] && GITHUB_API="$api"
+        local repo
+        if command -v jq &>/dev/null; then
+            repo=$(jq -r '.github_repo // empty' "$info_file" 2>/dev/null)
+        else
+            repo=$(grep '"github_repo"' "$info_file" | sed 's/.*: *"\([^"]*\)".*/\1/')
+        fi
+        if [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+            GITHUB_REPO="$repo"
+        elif [[ -n "$repo" ]]; then
+            echo -e "${YELLOW}Ignoring invalid github_repo in ${info_file}; using defaults${NC}"
+        fi
     fi
+    GITHUB_API="https://api.github.com/repos/${GITHUB_REPO}"
 
     echo -e "${DIM:-}GitHub repo: ${GITHUB_REPO}${NC}"
 }
@@ -3828,28 +3835,39 @@ get_latest_release() {
     echo "$version"
 }
 
-get_release_tarball_url() {
-    # Get download URL for a specific release version
+get_release_asset() {
+    # Print "<download url> <sha256 hex or empty>" for a release's tarball.
+    # The URL must be this repository's own release download; the digest is
+    # GitHub's asset digest when the API gives one (download_and_extract_release
+    # falls back to the release's .sha256 file).
     local version="$1"
-    local temp_body=$(mktemp)
+    local temp_body
+    temp_body=$(mktemp)
+    local prefix="https://github.com/${GITHUB_REPO}/releases/download/"
 
     # Try with 'v' prefix first (v3.1.0), then without (3.1.0)
+    local tag url tarball_url digest
     for tag in "v${version}" "${version}"; do
-        local url="${GITHUB_API}/releases/tags/${tag}"
-        # Write to file for clean JSON handling
-        curl -sL --connect-timeout 10 -o "$temp_body" "$url" || continue
+        url="${GITHUB_API}/releases/tags/${tag}"
+        curl -sfL --connect-timeout 10 -o "$temp_body" "$url" || continue
 
-        local tarball_url
+        tarball_url="" digest=""
         if command -v jq &>/dev/null; then
-            tarball_url=$(jq -r '.assets[] | select(.name | endswith(".tar.gz")) | .browser_download_url' "$temp_body" 2>/dev/null | head -1)
+            read -r tarball_url digest < <(jq -r '[.assets[] | select(.name | endswith(".tar.gz"))][0]
+                | "\(.browser_download_url // "") \(.digest // "")"' "$temp_body" 2>/dev/null)
         else
-            # Fallback: construct URL from expected pattern
-            tarball_url="https://github.com/${GITHUB_REPO}/releases/download/${tag}/audiobook-manager-${version}.tar.gz"
+            tarball_url="${prefix}${tag}/audiobook-manager-${version}.tar.gz"
         fi
+        digest="${digest#sha256:}"
+        [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || digest=""
 
         if [[ -n "$tarball_url" ]]; then
             rm -f "${temp_body:?}"
-            echo "$tarball_url"
+            if [[ "$tarball_url" != "$prefix"* ]]; then
+                echo -e "${RED}Release download is not from ${GITHUB_REPO}: ${tarball_url}${NC}" >&2
+                return 1
+            fi
+            echo "$tarball_url $digest"
             return 0
         fi
     done
@@ -3860,16 +3878,19 @@ get_release_tarball_url() {
 }
 
 download_and_extract_release() {
-    # Download release tarball and extract to temp directory
+    # Download release tarball, verify its sha256, extract to temp directory.
+    # $3 is the expected sha256 (hex); empty → read the release's .sha256
+    # file. Nothing is extracted unless the tarball matches (bd ur75.3).
     local url="$1"
     local temp_dir="$2"
+    local expected="${3:-}"
     local tarball="${temp_dir}/release.tar.gz"
 
     # Status messages go to stderr so they don't pollute the return value
     echo -e "${BLUE}Downloading release...${NC}" >&2
     echo "  URL: $url" >&2
 
-    if ! curl -sL --connect-timeout 30 -o "$tarball" "$url"; then
+    if ! curl -sfL --connect-timeout 30 -o "$tarball" "$url"; then
         echo -e "${RED}Failed to download release${NC}" >&2
         return 1
     fi
@@ -3883,6 +3904,23 @@ download_and_extract_release() {
     local size
     size=$(du -h "$tarball" | cut -f1)
     echo "  Downloaded: $size" >&2
+
+    if [[ -z "$expected" ]]; then
+        expected=$(curl -sfL --connect-timeout 30 "${url}.sha256" 2>/dev/null | awk 'NR==1{print $1}')
+    fi
+    if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then
+        echo -e "${RED}No checksum published for this release; refusing to install it${NC}" >&2
+        return 1
+    fi
+    local actual
+    actual=$(sha256sum "$tarball" | cut -d' ' -f1)
+    if [[ "$actual" != "$expected" ]]; then
+        echo -e "${RED}Checksum mismatch: the download is not the published release${NC}" >&2
+        echo "  expected: $expected" >&2
+        echo "  actual:   $actual" >&2
+        return 1
+    fi
+    echo "  Checksum verified (sha256)" >&2
 
     echo -e "${BLUE}Extracting...${NC}" >&2
     if ! tar -xzf "$tarball" -C "$temp_dir"; then
@@ -4030,11 +4068,12 @@ do_github_upgrade() {
 
     # Get download URL
     echo -e "${BLUE}Getting release information...${NC}"
-    local tarball_url
-    tarball_url=$(get_release_tarball_url "$install_version") || {
+    local tarball_url tarball_digest asset
+    asset=$(get_release_asset "$install_version") || {
         echo -e "${RED}Failed to find release tarball${NC}"
         return 1
     }
+    read -r tarball_url tarball_digest <<<"$asset"
 
     # Create temp directory
     local temp_dir
@@ -4043,7 +4082,7 @@ do_github_upgrade() {
 
     # Download and extract
     local release_dir
-    release_dir=$(download_and_extract_release "$tarball_url" "$temp_dir") || {
+    release_dir=$(download_and_extract_release "$tarball_url" "$temp_dir" "$tarball_digest") || {
         echo -e "${RED}Failed to download/extract release${NC}"
         return 1
     }

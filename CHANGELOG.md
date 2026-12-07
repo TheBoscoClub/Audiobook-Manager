@@ -251,6 +251,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **A GitHub upgrade installs only a verified release of the expected repository**: the repository came from
+  `.release-info` in the install tree, which the service account can write, and the tarball was extracted unchecked,
+  so the root upgrade helper could be made to install code of the account's choosing; `.release-info` now counts only
+  when root owns it and its directory and no one else can write either, the API URL is always built from a validated
+  repository name, the download must be that repository's release asset, and the tarball's sha256 must match GitHub's
+  asset digest (or the release's `.sha256` file) before extraction (bd `Audiobook-Manager-ur75.3`)
+  - `bootstrap-install.sh` checks the same `.sha256` before extracting; release downloads fail on an HTTP error
+    instead of saving the error page
+
 - **The root upgrade helper takes code only from a project tree the service account cannot write**: the API (running as
   `audiobooks`) writes the helper's request, so a compromised service account could name any directory, and root would
   source its migrations and install its scripts; `scripts/upgrade-helper-process` now refuses a project tree holding

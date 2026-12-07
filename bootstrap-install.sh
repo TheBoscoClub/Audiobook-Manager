@@ -163,7 +163,7 @@ EOF
     local tarball="${TEMP_DIR}/audiobook-manager-${version}.tar.gz"
 
     log_info "Downloading from: ${tarball_url}"
-    if ! curl -sL -o "$tarball" "$tarball_url"; then
+    if ! curl -sfL -o "$tarball" "$tarball_url"; then
         log_error "Failed to download release"
         log_info "Check that version ${version} exists at:"
         log_info "  https://github.com/${GITHUB_REPO}/releases"
@@ -175,6 +175,20 @@ EOF
         log_error "Downloaded file is empty"
         exit 1
     fi
+
+    # Verify against the release's published sha256 before extracting
+    local expected actual
+    expected=$(curl -sfL "${tarball_url}.sha256" | awk 'NR==1{print $1}')
+    if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then
+        log_error "No checksum published for version ${version}; refusing to install it"
+        exit 1
+    fi
+    actual=$(sha256sum "$tarball" | cut -d' ' -f1)
+    if [[ "$actual" != "$expected" ]]; then
+        log_error "Checksum mismatch: the download is not the published release"
+        exit 1
+    fi
+    log_info "Checksum verified (sha256)"
 
     # Extract
     log_info "Extracting..."
