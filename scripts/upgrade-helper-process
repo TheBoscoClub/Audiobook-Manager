@@ -143,6 +143,52 @@ is_valid_service() {
 }
 
 # Parse JSON field (simple parser without jq)
+# _project_tree_trusted PATH USER GROUP — succeed only if USER/GROUP (the
+# service account) can write nothing root would take from PATH: no file or
+# directory in the tree (symlinks followed) owned by USER, group-writable by
+# GROUP, or world-writable; no directory above it owned by USER,
+# group-writable by GROUP, or world-writable without the sticky bit. The API
+# writes the request this path comes from, so a compromised service account
+# could name any directory; root then sources its migrations and installs its
+# scripts (bd Audiobook-Manager-ur75.2). A tree the account cannot write
+# cannot change after the check. Snapshot directories, venvs and .beads (the
+# issue tracker's database) are skipped: an upgrade neither copies nor runs
+# anything from them. Any error refuses.
+_project_tree_trusted() {
+    local path="$1" user="$2" group="$3" dir found
+    if [[ "$path" != /* ]]; then
+        echo "  project path is not absolute: $path"
+        return 1
+    fi
+    if ! path=$(realpath -e -- "$path" 2>/dev/null) || [[ ! -d "$path" ]]; then
+        echo "  project path not found: $1"
+        return 1
+    fi
+    dir="$path"
+    while [[ "$dir" != / ]]; do
+        dir=$(dirname -- "$dir")
+        if ! found=$(find "$dir" -maxdepth 0 \( -user "$user" -o \( -group "$group" -perm -g+w \) \
+            -o \( -perm -o+w ! -perm -1000 \) \) -print 2>&1); then
+            echo "  cannot check $dir: $found"
+            return 1
+        fi
+        if [[ -n "$found" ]]; then
+            echo "  $dir is writable by $user; refusing $path"
+            return 1
+        fi
+    done
+    if ! found=$(find -L "$path" \( -name .snapshots -o -name .btrbk-snapshots -o -name venv -o -name .beads \) -prune \
+        -o \( -user "$user" -o \( -group "$group" -perm -g+w \) -o -perm -o+w \) -print -quit 2>&1); then
+        echo "  cannot check $path: $found"
+        return 1
+    fi
+    if [[ -n "$found" ]]; then
+        echo "  $found is writable by $user; refusing $path"
+        return 1
+    fi
+    return 0
+}
+
 get_json_field() {
     local json="$1"
     local field="$2"
@@ -334,6 +380,12 @@ do_upgrade_check() {
             write_status "false" "error" "Project path does not exist" "false" "null" "${OUTPUT_LINES[@]}"
             return 1
         fi
+        local trust_msg
+        if ! trust_msg=$(_project_tree_trusted "$project_path" audiobooks audiobooks); then
+            OUTPUT_LINES+=("ERROR: project tree refused:" "$trust_msg")
+            write_status "false" "error" "Project refused: the service account can write the project tree" "false" "null" "${OUTPUT_LINES[@]}"
+            return 1
+        fi
         upgrade_cmd=("$upgrade_script" "--from-project" "$project_path" "--target" "$INSTALL_DIR" "--check")
     else
         OUTPUT_LINES+=("ERROR: Invalid upgrade source")
@@ -447,6 +499,17 @@ do_upgrade() {
         fi
     else
         OUTPUT_LINES+=("Preflight skipped (force=true)")
+    fi
+
+    # Root takes code from a project tree only if the service account cannot
+    # write it (bd Audiobook-Manager-ur75.2); checked before any service stops.
+    if [[ "$source" == "project" ]]; then
+        local trust_msg
+        if ! trust_msg=$(_project_tree_trusted "$project_path" audiobooks audiobooks); then
+            OUTPUT_LINES+=("ERROR: project tree refused:" "$trust_msg")
+            write_status "false" "complete" "Upgrade refused: the service account can write the project tree" "false" "null" "${OUTPUT_LINES[@]}"
+            return 1
+        fi
     fi
 
     # =========================================================================

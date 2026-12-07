@@ -251,6 +251,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **The root upgrade helper takes code only from a project tree the service account cannot write**: the API (running as
+  `audiobooks`) writes the helper's request, so a compromised service account could name any directory, and root would
+  source its migrations and install its scripts; `scripts/upgrade-helper-process` now refuses a project tree holding
+  anything owned by, group-writable for, or world-writable to `audiobooks`, or sitting under such a directory, before
+  any service stops (bd `Audiobook-Manager-ur75.2`)
+  - Snapshot directories, venvs and `.beads/` are not scanned: no upgrade copies or runs anything from them
+
 - **Docker `openssl` pin advanced to the current Trixie security level**: `Docker Build Check` failed because
   Debian replaced `3.5.7-1~deb13u3`; pinned `3.5.10-1~deb13u1`, re-captured against the digest in `FROM` (the other
   five pins are current). Verified by building the full image as CI does — `openssl version` reports 3.5.10
