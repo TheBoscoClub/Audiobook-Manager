@@ -259,6 +259,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Snapshot directories, venvs and `.beads/` are not scanned: no upgrade copies or runs anything from them
   - The path must already be canonical: one through a symlink is refused, since `upgrade.sh` receives the path as
     given and a link could be repointed after the check
+- **The root upgrade helper no longer follows paths in the service account's control directory**: it wrote its
+  status file there as root and then chowned and chmodded it, so a symlink planted by `audiobooks` made root overwrite
+  any file and hand it to group `audiobooks` at mode 660; the status write and the request read now run as
+  `audiobooks` (`runuser`), the control directory is refused if it is a symlink and is only created when missing, and
+  the Caddy status mirror is written only into a directory no one but the helper's own user can write
+  (bd `Audiobook-Manager-ur75.4`)
 
 - **Docker `openssl` pin advanced to the current Trixie security level**: `Docker Build Check` failed because
   Debian replaced `3.5.7-1~deb13u3`; pinned `3.5.10-1~deb13u1`, re-captured against the digest in `FROM` (the other

@@ -84,15 +84,55 @@ VALID_SERVICES=(
     "audiobook-downloader.timer"
 )
 
-# Ensure control directory exists and is writable by audiobooks user
-mkdir -p "$CONTROL_DIR"
-chown audiobooks:audiobooks "$CONTROL_DIR"
-chmod 755 "$CONTROL_DIR"
 
 # Global output array
 declare -a OUTPUT_LINES
 
 # Helper to write status
+# The control directory belongs to the service account: every path root
+# opens, chowns or chmods inside it could be a planted symlink to any file on
+# the host (bd Audiobook-Manager-ur75.4). Root touches nothing there by path;
+# reads and writes there run as the service account, which a symlink can then
+# only lead to what that account could already write.
+_as_service() {
+    if [[ $EUID -eq 0 ]]; then
+        runuser -u audiobooks -- "$@"
+    else
+        "$@" # not root (tests, or already the service account)
+    fi
+}
+
+# _ensure_control_dir DIR — refuse a symlink; create DIR only if missing.
+# tmpfiles.d and the installers own its mode; ownership of a directory made
+# here is set without following links (chown -h), and nothing is chmodded.
+_ensure_control_dir() {
+    local dir="$1"
+    if [[ -L "$dir" ]]; then
+        echo "upgrade helper: ${dir} is a symlink; refusing" >&2
+        return 1
+    fi
+    if [[ ! -e "$dir" ]]; then
+        mkdir -m 755 -- "$dir" || return 1
+        chown -h audiobooks:audiobooks -- "$dir" || return 1
+    fi
+    [[ -d "$dir" && ! -L "$dir" ]]
+}
+
+# _caddy_mirror_dir_ok DIR — the Caddy mirror is written by this process
+# (root), so only into a directory owned by its own user that no one else can
+# write. Its location comes from configuration the service account may be
+# able to influence.
+_caddy_mirror_dir_ok() {
+    local dir="$1"
+    [[ -d "$dir" && ! -L "$dir" ]] || return 1
+    [[ -n "$(find "$dir" -maxdepth 0 -user "$EUID" ! -perm /022 -print 2>/dev/null)" ]]
+}
+
+# Control directory: refuse a symlink, create only if missing (bd ur75.4)
+_ensure_control_dir "$CONTROL_DIR" || exit 1
+# Caddy mirror only into a directory no one but this process's user can write
+_caddy_mirror_dir_ok "$(dirname -- "$CADDY_STATUS_FILE")" || CADDY_STATUS_FILE=""
+
 write_status() {
     local running="$1"
     local stage="$2"
@@ -122,15 +162,16 @@ write_status() {
 
     # Use echo with explicit file write (more reliable than heredoc in some environments)
     local status_json="{\"running\": $running, \"stage\": \"$stage\", \"message\": \"$message\", \"success\": $success, \"output\": $output_json, \"result\": $result}"
-    echo "$status_json" >"$STATUS_FILE"
-    # Make status file readable/writable by audiobooks group (API needs to read/delete it)
-    chown root:audiobooks "$STATUS_FILE" 2>/dev/null || true
-    chmod 660 "$STATUS_FILE" 2>/dev/null || true
+    # Written as the service account (the API reads and deletes it); 0660.
+    # shellcheck disable=SC2016  # $1 expands in the inner shell
+    printf '%s\n' "$status_json" \
+        | _as_service bash -c 'umask 007 && cat >"$1"' _ "$STATUS_FILE" 2>/dev/null || true
 
     # Mirror to Caddy's static dir so maintenance.html can show live progress
     # even while the API is down (Caddy serves its dir during 502/503)
-    { echo "$status_json" >"$CADDY_STATUS_FILE"; } 2>/dev/null || true
-    chmod 644 "$CADDY_STATUS_FILE" 2>/dev/null || true
+    if [[ -n "$CADDY_STATUS_FILE" ]]; then
+        (umask 022 && echo "$status_json" >"$CADDY_STATUS_FILE") 2>/dev/null || true
+    fi
 }
 
 # Check if service is valid
@@ -732,7 +773,7 @@ if [[ ! -f "$REQUEST_FILE" ]]; then
 fi
 
 # Read and parse request
-REQUEST=$(cat "$REQUEST_FILE")
+REQUEST=$(_as_service cat "$REQUEST_FILE")
 REQUEST_TYPE=$(get_json_field "$REQUEST" "type")
 
 # Default type is "upgrade" for backwards compatibility
