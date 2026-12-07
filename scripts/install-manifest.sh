@@ -87,8 +87,8 @@ OBSOLETE_ROOT_PATHS=(
 # Format: <path>|<owner>:<group>|<mode>
 # ---------------------------------------------------------------------------
 REQUIRED_DIRS=(
-    "${LIB_DIR}|audiobooks:audiobooks|0755"
-    "${LIB_DIR}/library/data|audiobooks:audiobooks|0755"
+    "${LIB_DIR}|root:root|0755"
+    "${LIB_DIR}/library/data|root:root|0755"
     "${CONFIG_DIR}|root:audiobooks|0750"
     "${CONFIG_DIR}/scripts|audiobooks:audiobooks|0755"
     "${STATE_DIR}|audiobooks:audiobooks|0755"

@@ -933,7 +933,7 @@ _record_installed_requirements() {
     local pre_sync="${3:-}"
     local pip="$target/library/venv/bin/pip"
     local record="$target/$INSTALLED_REQUIREMENTS_REL"
-    local owner="${UPGRADE_VENV_OWNER:-audiobooks}"
+    local owner="${UPGRADE_VENV_OWNER:-root}" # the app venv is root-owned (bd mnbr)
     local runner=()
     [[ -n "$use_sudo" ]] && runner=(sudo -u "$owner")
 
@@ -1025,7 +1025,7 @@ sync_python_dependencies() {
     local use_sudo="${2:-}"
     local req="${3:-$target/library/requirements.txt}"
     local pip="$target/library/venv/bin/pip"
-    local owner="${UPGRADE_VENV_OWNER:-audiobooks}" # test seam; production is always audiobooks
+    local owner="${UPGRADE_VENV_OWNER:-root}" # test seam; the app venv is root-owned (bd mnbr)
     local runner=()
     [[ -n "$use_sudo" ]] && runner=(sudo -u "$owner")
 
@@ -1174,10 +1174,10 @@ prepare_python_environment() {
         return 1
     fi
     local ok=true
+    # Root-owned like the rest of the install tree (bd Audiobook-Manager-mnbr):
+    # root runs pip in it during upgrades, so the service account must not be
+    # able to change what that pip executes.
     $use_sudo "$sys_python" -m venv "$venv" || ok=false
-    if [[ "$ok" == "true" && -n "$use_sudo" ]]; then
-        sudo chown -R audiobooks:audiobooks "$venv" || ok=false
-    fi
     if [[ "$ok" == "true" ]]; then
         sync_python_dependencies "$target" "$use_sudo" "$req" || ok=false
     fi
@@ -2885,13 +2885,16 @@ do_upgrade() {
         fi
     fi
 
-    # Fix ownership of entire installation (cp/rsync don't set correct owner)
+    # Fix ownership of entire installation (cp/rsync don't set correct owner).
+    # root:root: root executes this tree (upgrade helper, operator commands),
+    # so the service account must not be able to write any of it; services
+    # only read it (bd Audiobook-Manager-mnbr).
     if [[ -n "$use_sudo" ]]; then
-        echo -e "${BLUE}Setting ownership to audiobooks:audiobooks...${NC}"
+        echo -e "${BLUE}Setting ownership to root:root...${NC}"
         if [[ "$DRY_RUN" == "true" ]]; then
-            echo "  [DRY-RUN] Would run: chown -R audiobooks:audiobooks $target"
+            echo "  [DRY-RUN] Would run: chown -R root:root $target"
         else
-            sudo chown -R audiobooks:audiobooks "$target"
+            sudo chown -R root:root "$target"
         fi
     fi
 
@@ -2903,8 +2906,19 @@ do_upgrade() {
         local audible_venv="${AUDIOBOOKS_VAR_DIR:-/var/lib/audiobooks}/audible-venv"
         if [[ -d "$audible_venv" ]]; then
             echo -e "${BLUE}Syncing audible-cli and Playwright (library/requirements-audible.txt)...${NC}"
-            if [[ -n "$use_sudo" ]]; then
-                sudo -u audiobooks "$audible_venv/bin/pip" install --quiet --upgrade -r "${project}/library/requirements-audible.txt" 2>/dev/null \
+            # The audible venv belongs to the service account (the downloader
+            # runs it), so its pip never runs as root: root would execute code
+            # the account can change (bd Audiobook-Manager-mnbr). The
+            # requirements file is staged where that account can read it.
+            local _aud_stage _aud_runner=()
+            if [[ $EUID -eq 0 ]]; then
+                _aud_runner=(runuser -u audiobooks --)
+            elif [[ -n "$use_sudo" ]]; then
+                _aud_runner=(sudo -u audiobooks)
+            fi
+            if [[ ${#_aud_runner[@]} -gt 0 ]]; then
+                _aud_stage=$(_make_stage_dir) && install -m 644 "${project}/library/requirements-audible.txt" "$_aud_stage/requirements-audible.txt" \
+                    && "${_aud_runner[@]}" "$audible_venv/bin/pip" install --quiet --upgrade -r "$_aud_stage/requirements-audible.txt" 2>/dev/null \
                     && echo -e "${GREEN}  audible-cli synced${NC}" \
                     || echo -e "${YELLOW}  audible-cli sync had warnings (non-fatal)${NC}"
             else
@@ -3574,7 +3588,8 @@ verify_installation_permissions() {
     # the wrong user or with mode 700 directories, which breaks audiobook-proxy.
     if [[ "$is_system" == "true" ]]; then
         echo -n "  Normalizing ownership + permissions (entire tree)... "
-        sudo chown -R audiobooks:audiobooks "$target_dir"
+        # root:root, readable by all: root runs this tree (bd Audiobook-Manager-mnbr)
+        sudo chown -R root:root "$target_dir"
         sudo find "$target_dir" -type d -exec chmod 755 {} +
         sudo find "$target_dir" -type f -exec chmod 644 {} +
         sudo find "$target_dir" -type f \( -name "*.sh" -o -name "launch*.sh" \) -exec chmod 755 {} +
@@ -3651,16 +3666,16 @@ verify_installation_permissions() {
         echo -e "${GREEN}OK${NC}"
     fi
 
-    # For system installations, verify ownership is audiobooks:audiobooks for ENTIRE installation
+    # For system installations, verify ownership is root:root for ENTIRE installation
     if [[ "$is_system" == "true" ]]; then
-        echo -n "  Checking ownership (audiobooks:audiobooks)... "
-        # Check for files not owned by audiobooks user in the entire installation
+        echo -n "  Checking ownership (root:root)... "
+        # Check for files not owned by root in the entire installation
         local wrong_owner
-        wrong_owner=$(find "$target_dir" \( ! -user audiobooks -o ! -group audiobooks \) 2>/dev/null | wc -l)
+        wrong_owner=$(sudo find "$target_dir" \( ! -user root -o ! -group root \) 2>/dev/null | wc -l)
 
         if [[ "$wrong_owner" -gt 0 ]]; then
             echo -e "${YELLOW}fixing $wrong_owner files/dirs${NC}"
-            sudo chown -R audiobooks:audiobooks "$target_dir"
+            sudo chown -R root:root "$target_dir"
             issues_found=$((issues_found + 1))
         else
             echo -e "${GREEN}OK${NC}"

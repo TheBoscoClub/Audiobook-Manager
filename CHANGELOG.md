@@ -251,6 +251,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **The installed application tree and its venv are root-owned**: `/opt/audiobooks` belonged to the `audiobooks`
+  service account, yet root runs it (the upgrade helper runs its scripts and pip in its venv; the operator runs its
+  commands with `sudo`), so anything running as that account could plant code for root; `install.sh` and `upgrade.sh`
+  now set the whole tree `root:root` (directories 755, files 644, executables 755 — services only read it), the app
+  venv's pip runs as root, and the audible-cli venv, which only the service account runs, is never pip-installed as
+  root (bd `Audiobook-Manager-mnbr`)
+
 - **A GitHub upgrade installs only a verified release of the expected repository**: the repository came from
   `.release-info` in the install tree, which the service account can write, and the tarball was extracted unchecked,
   so the root upgrade helper could be made to install code of the account's choosing; `.release-info` now counts only

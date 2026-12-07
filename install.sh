@@ -937,15 +937,18 @@ verify_installation_permissions() {
 
     if [[ "$install_type" == "system" ]]; then
         local APP_DIR="/opt/audiobooks"
-        local SERVICE_USER="audiobooks"
-        local SERVICE_GROUP="audiobooks"
+        # root:root: root executes this tree (upgrade helper, operator
+        # commands); services only read it (bd Audiobook-Manager-mnbr)
+        local TREE_OWNER="root"
+        local TREE_GROUP="root"
+        local SERVICE_GROUP="audiobooks" # group check of /var/lib/audiobooks below
 
         # MANDATORY: unconditional full-tree ownership + permission normalization.
         # Prior deployments left files owned by the deploying user (e.g. <deploy-user>)
         # with mode 700 directories, which broke audiobook-proxy static serving.
         # Every install/upgrade now normalizes the entire tree before exiting.
         echo -n "  Normalizing ownership + permissions (entire tree)... "
-        sudo chown -R "${SERVICE_USER}:${SERVICE_GROUP}" "$APP_DIR"
+        sudo chown -R "${TREE_OWNER}:${TREE_GROUP}" "$APP_DIR"
         sudo find "$APP_DIR" -type d -exec chmod 755 {} +
         sudo find "$APP_DIR" -type f -exec chmod 644 {} +
         sudo find "$APP_DIR" -type f \( -name "*.sh" -o -name "launch*.sh" \) -exec chmod 755 {} +
@@ -1527,9 +1530,9 @@ do_system_install() {
     # The venv will be recreated below with system Python
     [[ -d "${APP_DIR}/library/venv" ]] && sudo rm -rf "${APP_DIR:?}/library/venv"
 
-    # Fix ownership — sudo cp creates files as root:root, but the audiobooks
-    # service user needs to read them (ProtectSystem=strict prevents world-read fallback)
-    sudo chown -R audiobooks:audiobooks "${APP_DIR}"
+    # Fix ownership: root:root, world-readable (bd Audiobook-Manager-mnbr) — root
+    # executes this tree, so the service account must not be able to write it
+    sudo chown -R root:root "${APP_DIR}"
     # Ensure source files are readable (644) and shell scripts are executable (755)
     sudo find "${APP_DIR}" -type f \( -name "*.py" -o -name "*.sql" -o -name "*.css" -o -name "*.html" -o -name "*.js" \) -exec chmod 644 {} +
     sudo find "${APP_DIR}" -type f -name "*.sh" -exec chmod 755 {} +
@@ -1842,8 +1845,8 @@ EOF
     [[ -d "${APP_DIR}/library/venv" ]] && sudo rm -rf "${APP_DIR:?}/library/venv"
     local sys_python="/usr/bin/python3"
     [[ -x /usr/bin/python3.14 ]] && sys_python="/usr/bin/python3.14"
+    # root-owned like the rest of the tree; pip runs as root (bd mnbr)
     sudo "$sys_python" -m venv "${APP_DIR}/library/venv"
-    sudo chown -R audiobooks:audiobooks "${APP_DIR}/library/venv"
     # Install all dependencies from requirements.txt
     if [[ -f "${APP_DIR}/library/requirements.txt" ]]; then
         echo -e "${BLUE}Installing Python dependencies from requirements.txt...${NC}"
@@ -1857,14 +1860,14 @@ EOF
         else
             echo -e "${YELLOW}  WARNING: no requirements.lock — installing the newest versions the >= floors allow${NC}"
         fi
-        if ! sudo -u audiobooks "${APP_DIR}/library/venv/bin/pip" install --upgrade --quiet \
+        if ! sudo "${APP_DIR}/library/venv/bin/pip" install --upgrade --quiet \
             -r "${APP_DIR}/library/requirements.txt" "${lock_args[@]}"; then
             echo -e "${RED}ERROR: pip install --upgrade -r requirements.txt failed — aborting install${NC}"
             exit 1
         fi
         # Baseline for upgrade.sh's per-deploy package diff (library/.installed-requirements.txt)
         local frozen
-        if ! frozen=$(sudo -u audiobooks "${APP_DIR}/library/venv/bin/pip" freeze) ||
+        if ! frozen=$(sudo "${APP_DIR}/library/venv/bin/pip" freeze) ||
             ! printf '%s\n' "$frozen" | LC_ALL=C sort |
             sudo tee "${APP_DIR}/library/.installed-requirements.txt" >/dev/null; then
             echo -e "${RED}ERROR: could not record installed packages${NC}"
