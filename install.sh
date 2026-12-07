@@ -2603,14 +2603,15 @@ EOF
                         ;;
                     embed-cover-art.py)
                         # Python script needs venv wrapper — create bash wrapper instead of raw copy
-                        cat >"${BIN_DIR}/audiobook-embed-cover" <<PYEOF
+                        # same name as the system install (SCRIPT_ALIASES); bd Audiobook-Manager-b0my.11
+                        cat >"${BIN_DIR}/audiobook-embed-covers" <<PYEOF
 #!/bin/bash
 # Audiobook Library Cover Art Embedder
 # Wrapper — uses venv Python for mutagen dependency
 exec "${LIB_DIR}/library/venv/bin/python" "${LIB_DIR}/scripts/embed-cover-art.py" "\$@"
 PYEOF
-                        chmod 755 "${BIN_DIR}/audiobook-embed-cover"
-                        echo "  Installed: audiobook-embed-cover (venv wrapper)"
+                        chmod 755 "${BIN_DIR}/audiobook-embed-covers"
+                        echo "  Installed: audiobook-embed-covers (venv wrapper)"
                         continue
                         ;;
                     *)

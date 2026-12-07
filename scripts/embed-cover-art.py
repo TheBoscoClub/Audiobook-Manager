@@ -34,6 +34,14 @@ try:
     from mutagen.flac import Picture
     from mutagen.oggopus import OggOpus
 except ImportError:
+    # The installed command links here with the system python3; mutagen lives
+    # in the app's venv beside this script (<app>/library/venv). Run there once
+    # (bd Audiobook-Manager-b0my.11).
+    _venv_py = Path(__file__).resolve().parents[1] / "library" / "venv" / "bin" / "python"
+    if _venv_py.is_file() and not os.environ.get("_EMBED_COVERS_REEXEC"):
+        os.environ["_EMBED_COVERS_REEXEC"] = "1"
+        # B606: a fixed interpreter path beside this script, no shell
+        os.execv(str(_venv_py), [str(_venv_py), str(Path(__file__).resolve()), *sys.argv[1:]])  # nosec B606
     print("Error: mutagen is required. Install with: pip3 install mutagen")
     sys.exit(1)
 

@@ -152,6 +152,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`audiobook-embed-covers` works on a system install**: the command links straight to `scripts/embed-cover-art.py`,
+  whose `python3` shebang is the system interpreter without `mutagen`, so every call — `--help` included — exited 1
+  with `mutagen is required`; the script now re-runs itself once under the app venv beside it
+  (`<app>/library/venv/bin/python`) (bd `Audiobook-Manager-b0my.11`)
+  - A user install's venv wrapper is now named `audiobook-embed-covers` too, not `audiobook-embed-cover`
+
 - **Every installed command answers `-h`/`--help` before doing any work**: `audiobook-convert --help` started a second
   converter loop, and `audiobook-api`, `-web`, `-import`, `-scan`, `-start`/`-stop`/`-enable`/`-disable`, `-download`
   and `-move-staged` would likewise have acted; the 23 commands without their own parser now open with a help guard
