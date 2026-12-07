@@ -115,9 +115,13 @@ echo "Unique titles: $(
 echo "Duplicates found: ${#duplicates_to_remove[@]}"
 if [[ ${#same_title_kept[@]} -gt 0 ]]; then
     echo "Same title, different content (kept): ${#same_title_kept[@]}"
-    for f in "${same_title_kept[@]}"; do
+    # first 30 by array slice: "| head -30" under pipefail died of SIGPIPE
+    for f in "${same_title_kept[@]:0:30}"; do
         echo "  $(basename "$f")"
-    done | head -30
+    done
+    if [[ ${#same_title_kept[@]} -gt 30 ]]; then
+        echo "  ... and $((${#same_title_kept[@]} - 30)) more"
+    fi
 fi
 echo ""
 
@@ -139,9 +143,9 @@ echo ""
 
 if $DRY_RUN; then
     echo "=== Duplicates to remove (dry-run) ==="
-    for dup in "${duplicates_to_remove[@]}"; do
+    for dup in "${duplicates_to_remove[@]:0:30}"; do
         echo "  $(basename "$dup")"
-    done | head -30
+    done
 
     if [[ ${#duplicates_to_remove[@]} -gt 30 ]]; then
         echo "  ... and $((${#duplicates_to_remove[@]} - 30)) more"

@@ -597,7 +597,9 @@ def find_source_duplicates_async() -> FlaskResponse:
     ``{"dry_run": false}`` removes the duplicates found (identical copies only);
     any other value, or none, reports without removing.
     """
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
     # Only a JSON boolean false removes files; anything else is a dry run.
     dry_run = data.get("dry_run", True) is not False
 

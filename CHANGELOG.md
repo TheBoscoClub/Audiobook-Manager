@@ -152,6 +152,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The duplicate finder finishes when a list passes 30 names** — `| head -30` under `pipefail` killed the run with
+  SIGPIPE (exit 141) once more than 30 duplicates or same-title files were listed: the dry run failed and `--remove`
+  never reached its deletions; the lists are now cut by array slice (bd `Audiobook-Manager-bd38.8`)
 - **The source-duplicates API removes when asked** — `{"dry_run": false}` ran the finder without `--remove`, so it
   only ever reported; it now removes the identical copies the finder verifies (only a JSON `false` removes; any other
   value stays a dry run), reports `removed`, and reads its counts from the finder's summary lines instead of any digit

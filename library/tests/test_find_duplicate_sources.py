@@ -95,3 +95,23 @@ def test_regenerated_source_index_covers_aax(sources: Path, tmp_path: Path):
     assert result["success"] and result["count"] == 2
     names = sorted(Path(line.split("|", 1)[1]).name for line in out.read_text().splitlines())
     assert names == ["A.aaxc", "B.aax"]
+
+
+def test_more_than_30_of_each_list_still_completes(sources: Path):
+    # head -30 under pipefail killed the run with SIGPIPE (rc 141) once a
+    # list passed 30 names: the dry run failed, and --remove never reached rm
+    for i in range(40):
+        body = f"book-{i}".encode() * 100
+        (sources / f"B{i:09d}_Same_{i}.aaxc").write_bytes(body)
+        (sources / f"Same_{i}.aaxc").write_bytes(body)
+        (sources / f"B{i:09d}_Diff_{i}.aaxc").write_bytes(b"one" * (100 + i))
+        (sources / f"Diff_{i}.aaxc").write_bytes(b"two" * (100 + i))
+    dry = _run(sources, "--dry-run")
+    assert dry.returncode == 0, dry.stderr
+    assert "Duplicates found: 40" in dry.stdout
+    assert "... and 10 more" in dry.stdout
+    assert len(list(sources.iterdir())) == 160
+    rem = _run(sources, "--remove")
+    assert rem.returncode == 0, rem.stderr
+    assert "Removed 40 duplicate files" in rem.stdout
+    assert len(list(sources.iterdir())) == 120

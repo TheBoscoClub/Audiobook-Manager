@@ -76,8 +76,10 @@ def test_default_is_a_dry_run(flask_app, sources):
     assert result["removed"] == 0
 
 
-@pytest.mark.parametrize("value", ["false", 0, None, "no"])
-def test_only_boolean_false_removes(flask_app, sources, value):
-    result = _run(flask_app, {"dry_run": value})
+@pytest.mark.parametrize(
+    "body", [{"dry_run": "false"}, {"dry_run": 0}, {"dry_run": None}, {"dry_run": "no"}, [False]]
+)
+def test_only_boolean_false_removes(flask_app, sources, body):
+    result = _run(flask_app, body)
     assert _names(sources) == ALL
     assert result["dry_run"] is True
