@@ -119,6 +119,15 @@ class TestIterSourceFiles:
         (sources / "A.voucher").write_text("{}")
         assert sorted(p.name for p in iter_source_files(sources)) == ["A.aaxc", "B.aaxc"]
 
+    def test_aax_originals_are_sources_too(self, temp_dir):
+        """Since 2026-10-17 new books arrive as .aax (bd Audiobook-Manager-bd38.6)."""
+        sources = temp_dir / "Sources"
+        sources.mkdir()
+        (sources / "A.aaxc").write_bytes(b"x")
+        (sources / "B.aax").write_bytes(b"x")
+        (sources / "B.voucher").write_text("{}")
+        assert sorted(p.name for p in iter_source_files(sources)) == ["A.aaxc", "B.aax"]
+
     def test_missing_sources_dir_yields_nothing_without_raising(self, temp_dir):
         assert list(iter_source_files(temp_dir / "nope")) == []
 

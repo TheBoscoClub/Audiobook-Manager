@@ -152,6 +152,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Duplicate-source finder removes only identical copies, `.aax` included** — `find-duplicate-sources` (and the
+  Utilities page action that runs it) removed a file whose normalised title matched another, so two editions of one
+  title lost one; it now removes a file only when its extension, size and first-1 MiB MD5 match the copy kept, and
+  `--remove` no longer stops after the first file (bd `Audiobook-Manager-bd38.6`)
+- **`.aax` sources are seen everywhere `.aaxc` ones are** — the canonical Sources walk, the regenerated checksum index,
+  `fix_opus_metadata.sh`, `audiobook-status`, the corruption report and the current-conversion display
 - **A failed copy of an installed file fails the upgrade**: `do_upgrade` runs with errexit off, so a `cp`, `chmod` or
   `rsync` that failed for `scripts/`, `upgrade.sh`/`migrate-api.sh`, `lib/audiobook-config.sh`, `library/`,
   `converter/`, the systemd templates or the unit files went unseen and the upgrade reported complete over stale files;

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from flask import Blueprint, Response, jsonify, request
+from scanner.utils.canonical import SOURCE_FILE_PATTERNS
 
 from config import AUDIOBOOKS_DATA as _CFG_DATA
 from config import AUDIOBOOKS_LIBRARY as _CFG_LIBRARY
@@ -241,12 +242,13 @@ def _find_duplicates_from_index(index_file: str) -> dict:
     }
 
 
-def _generate_checksums(scan_dir: str, output_file: str, pattern: str) -> dict:
-    """Generate checksums for files matching pattern."""
+def _generate_checksums(scan_dir: str, output_file: str, patterns: tuple[str, ...]) -> dict:
+    """Generate checksums for files matching any of ``patterns``."""
     try:
+        names = " -o ".join(f'-name "{p}"' for p in patterns)
         # Use find + head + md5sum for efficiency
         cmd = (
-            f'find "{scan_dir}" -name "{pattern}" -type f'
+            f'find "{scan_dir}" -type f \\( {names} \\)'
             f" 2>/dev/null | sort | while read -r f; do"
             f' checksum=$(head -c 1048576 "$f" 2>/dev/null'
             f' | md5sum | cut -d" " -f1);'
@@ -813,12 +815,12 @@ def regenerate_checksums() -> Response:
 
     if check_type in ("sources", "both"):
         results["sources"] = _generate_checksums(
-            sources_dir, os.path.join(index_dir, "source_checksums.idx"), "*.aaxc"
+            sources_dir, os.path.join(index_dir, "source_checksums.idx"), SOURCE_FILE_PATTERNS
         )
 
     if check_type in ("library", "both"):
         results["library"] = _generate_checksums(
-            library_dir, os.path.join(index_dir, "library_checksums.idx"), "*.opus"
+            library_dir, os.path.join(index_dir, "library_checksums.idx"), ("*.opus",)
         )
 
     return jsonify(results)

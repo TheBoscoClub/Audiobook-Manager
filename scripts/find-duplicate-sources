@@ -2,8 +2,11 @@
 # =============================================================================
 # Find Duplicate Source Files
 # =============================================================================
-# Identifies duplicate .aaxc files (same book with/without ASIN prefix)
-# and generates a cleanup script.
+# Identifies duplicate source files (.aaxc and .aax; same book with/without
+# ASIN prefix). A file counts as a duplicate only when it has the same
+# extension, size and partial MD5 (first 1 MiB) as the copy kept: a same-title
+# file with other content (another edition) is never removed (CLAUDE.md source
+# protection, bd Audiobook-Manager-bd38.6).
 #
 # Usage: find-duplicate-sources [--dry-run] [--remove]
 # =============================================================================
@@ -60,43 +63,62 @@ normalize_title() {
 echo "Scanning for duplicates in: $SOURCES_DIR"
 echo ""
 
-# Build associative array: normalized_title -> list of files
+# Same bytes: same size and same MD5 of the first 1 MiB (the project's
+# partial-checksum standard, as in source_checksums.idx).
+same_content() {
+    local a b
+    a=$(stat -c %s -- "$1") && b=$(stat -c %s -- "$2") || return 1
+    [[ "$a" == "$b" ]] || return 1
+    a=$(head -c 1048576 -- "$1" | md5sum | cut -d' ' -f1) || return 1
+    b=$(head -c 1048576 -- "$2" | md5sum | cut -d' ' -f1) || return 1
+    [[ -n "$a" && "$a" == "$b" ]]
+}
+
+# extension|normalized_title -> the file kept for it
 declare -A title_files
 declare -a duplicates_to_remove=() # Initialize empty to avoid unbound variable with set -u
+declare -a same_title_kept=()
 
 # Recursive to handle nested download batches
-while IFS= read -r aaxc; do
-    [[ -f "$aaxc" ]] || continue
-    basename=$(basename "$aaxc" .aaxc)
-    normalized=$(normalize_title "$basename")
+while IFS= read -r src; do
+    [[ -f "$src" ]] || continue
+    ext="${src##*.}"
+    basename=$(basename "$src" ".$ext")
+    key="${ext}|$(normalize_title "$basename")"
 
-    if [[ -n "${title_files[$normalized]:-}" ]]; then
-        # Duplicate found
-        existing="${title_files[$normalized]}"
-        existing_base=$(basename "$existing")
-
+    if [[ -n "${title_files[$key]:-}" ]]; then
+        existing="${title_files[$key]}"
+        if ! same_content "$src" "$existing"; then
+            # Same title, other content (another edition): never a duplicate
+            same_title_kept+=("$src")
+            continue
+        fi
         # Prefer ASIN-prefixed version (more metadata)
         if [[ "$basename" =~ ^[A-Z0-9]{10}_ ]]; then
-            # New file has ASIN, keep it, remove old
             duplicates_to_remove+=("$existing")
-            title_files[$normalized]="$aaxc"
+            title_files[$key]="$src"
         else
-            # Old file has ASIN (or both don't), remove new
-            duplicates_to_remove+=("$aaxc")
+            duplicates_to_remove+=("$src")
         fi
     else
-        title_files[$normalized]="$aaxc"
+        title_files[$key]="$src"
     fi
-done < <(find "$SOURCES_DIR" -name "*.aaxc" -type f 2>/dev/null)
+done < <(find "$SOURCES_DIR" -type f \( -name "*.aaxc" -o -name "*.aax" \) 2>/dev/null)
 
 echo "=== Summary ==="
-echo "Total source files: $(find "$SOURCES_DIR" -name "*.aaxc" -type f 2>/dev/null | wc -l)"
+echo "Total source files: $(find "$SOURCES_DIR" -type f \( -name "*.aaxc" -o -name "*.aax" \) 2>/dev/null | wc -l)"
 # Guard against empty associative array under set -u (bash treats empty declared assoc arrays as unbound)
 echo "Unique titles: $(
     set +u
     echo "${#title_files[@]}"
 )"
 echo "Duplicates found: ${#duplicates_to_remove[@]}"
+if [[ ${#same_title_kept[@]} -gt 0 ]]; then
+    echo "Same title, different content (kept): ${#same_title_kept[@]}"
+    for f in "${same_title_kept[@]}"; do
+        echo "  $(basename "$f")"
+    done | head -30
+fi
 echo ""
 
 if [[ ${#duplicates_to_remove[@]} -eq 0 ]]; then
@@ -133,7 +155,7 @@ else
     for dup in "${duplicates_to_remove[@]}"; do
         if rm -f "${dup:?}"; then
             echo "  Removed: $(basename "$dup")"
-            ((removed++))
+            removed=$((removed + 1))
         fi
     done
     echo ""

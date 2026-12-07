@@ -104,8 +104,8 @@ def parse_conversion_job(pid: int, cmdline: str) -> dict | None:
     job_source_size: int = 0
     job_output_size: int = 0
 
-    # Extract source AAXC file path
-    source_match = re.search(r"-i\s+(\S+\.aaxc)", cmdline)
+    # Extract source file path (.aaxc or .aax, bd bd38.6)
+    source_match = re.search(r"-i\s+(\S+\.aaxc?)(?=\s|$)", cmdline)
     if source_match:
         source_path = Path(source_match.group(1))
         if source_path.exists():
@@ -201,7 +201,7 @@ def _count_opus_files(directory: Path) -> int:
 
 
 def _count_source_files(sources_dir: Path) -> int:
-    """Count ``.aaxc`` originals in the Sources tree.
+    """Count ``.aaxc``/``.aax`` originals in the Sources tree.
 
     Delegates to ``scanner.utils.canonical.iter_source_files`` — the single
     definition of the Sources walk, including the nonexistent-directory case

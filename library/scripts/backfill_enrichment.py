@@ -135,7 +135,7 @@ def phase1_asin_recovery(db_path: Path, sources_dir: Path, dry_run: bool = False
 
     recovered = 0
     # Recursive via the canonical Sources walk. The pattern diverges from
-    # ``iter_source_files``' default (``*.aaxc``) deliberately: Phase 1 reads
+    # ``iter_source_files``' default (the originals) deliberately: Phase 1 reads
     # licence vouchers, not the originals (Audiobook-Manager-0hb).
     for voucher_path in iter_source_files(sources_dir, ("*.voucher",)):
         asin, title_normalized = _voucher_asin_and_title(voucher_path)

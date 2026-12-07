@@ -1080,7 +1080,7 @@ Four detection methods available in the Back Office Duplicates tab:
 
 1. **By Title/Author/Narrator**: Finds books with matching metadata (may be different files)
 2. **By SHA-256 Hash**: Finds byte-identical Library files using cryptographic hashes (from database)
-3. **Source File Checksums**: Fast MD5 partial checksums to find duplicate .aaxc files in Sources folder
+3. **Source File Checksums**: Fast MD5 partial checksums to find duplicate .aaxc/.aax files in Sources folder (a file is removed only when it is an identical copy)
 4. **Library File Checksums**: Fast MD5 partial checksums to find duplicate .opus files in Library folder
 
 ### My Library Tab

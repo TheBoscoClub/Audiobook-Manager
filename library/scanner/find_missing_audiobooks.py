@@ -15,7 +15,7 @@ conflating two different remedies, not the walk. So each finding now carries a
 ``remedy``:
 
 - ``re-download`` — source media (the ``.m4b``/``.opus``/``.m4a``/``.mp3``
-  book file, or a stray ``.aaxc`` original). The bytes are gone and only the
+  book file, or a stray ``.aaxc``/``.aax`` original). The bytes are gone and only the
   vendor has them. Fetch it again from your Audible library.
 - ``regenerate`` — a derived artifact that this system produced from source
   media it still has: a ``translated/`` per-chapter translation artifact, or a
@@ -46,9 +46,9 @@ from config import AUDIOBOOK_DIR
 from scanner.utils.canonical import is_canonical_audiobook_file, iter_library_files
 
 # Extensions this report considers. Deliberately NOT ``SUPPORTED_FORMATS``:
-# ``.aaxc`` is included because a zero-byte Audible original that landed in
+# ``.aaxc``/``.aax`` are included because a zero-byte Audible original that landed in
 # the Library tree is exactly the corruption this report exists to surface.
-CORRUPTION_SCAN_PATTERNS = ("*.m4b", "*.opus", "*.m4a", "*.mp3", "*.aaxc")
+CORRUPTION_SCAN_PATTERNS = ("*.m4b", "*.opus", "*.m4a", "*.mp3", "*.aaxc", "*.aax")
 
 # Remedy labels. These are the two genuinely different actions an operator can
 # take; every finding is one or the other.

@@ -307,7 +307,7 @@
                                         <span class="btn-icon">&#128274;</span> Generate
                                     </button>
                                 </div>
-                                <div class="operation-item" title="Regenerates ALL MD5 checksums for Sources (.aaxc) AND Library (.opus) files. Fast partial checksums (first 1MB) used for quick duplicate detection. Replaces existing index files.">
+                                <div class="operation-item" title="Regenerates ALL MD5 checksums for Sources (.aaxc/.aax) AND Library (.opus) files. Fast partial checksums (first 1MB) used for quick duplicate detection. Replaces existing index files.">
                                     <div class="operation-info">
                                         <h4>Generate Checksums (MD5)</h4>
                                         <p>Quick checksums for Sources + Library - duplicate detection</p>
@@ -401,7 +401,7 @@
                             <!-- Stats Grid -->
                             <div class="stat-grid conversion-stats">
                                 <div class="stat-row">
-                                    <span class="stat-label">Source Files (.aaxc)</span>
+                                    <span class="stat-label">Source Files (.aaxc/.aax)</span>
                                     <span class="stat-value" id="conv-source-count">-</span>
                                 </div>
                                 <div class="stat-row">
@@ -574,11 +574,11 @@
                                         <small>Find byte-identical files in Library (from database)</small>
                                     </span>
                                 </label>
-                                <label class="radio-option" title="Uses partial checksum (first 1MB) from index files. Scans Source folder (.aaxc files) to find duplicates before conversion. Works on files not yet in the database.">
+                                <label class="radio-option" title="Uses partial checksum (first 1MB) from index files. Scans Source folder (.aaxc/.aax files) to find duplicates before conversion; only identical copies count. Works on files not yet in the database.">
                                     <input type="radio" name="dup-method" value="source-checksum">
                                     <span class="radio-label">
                                         <strong>Source File Checksums</strong>
-                                        <small>Find duplicate .aaxc files in Sources folder</small>
+                                        <small>Find duplicate .aaxc/.aax files in Sources folder</small>
                                     </span>
                                 </label>
                                 <label class="radio-option" title="Uses partial checksum (first 1MB) from index files. Scans Library folder (.opus files) directly, catching duplicates even if database is out of sync.">

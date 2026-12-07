@@ -51,7 +51,7 @@ def find_source_file(_book_title, book_path):
     book_basename = Path(book_path).stem
 
     # Look for AAXC files — recursive via the canonical Sources walk, default
-    # ``*.aaxc`` pattern (Audiobook-Manager-0hb). Matching is on ``.stem``, so a
+    # originals patterns (Audiobook-Manager-0hb, bd38.6). Matching is on ``.stem``, so a
     # nested original matches exactly as a top-level one does.
     aaxc_files = list(iter_source_files(SOURCES_DIR))
 

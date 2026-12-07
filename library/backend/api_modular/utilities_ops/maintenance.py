@@ -584,7 +584,7 @@ def _find_duplicates_work(tracker, operation_id, *, dry_run):
 @utilities_ops_maintenance_bp.route("/api/utilities/find-source-duplicates-async", methods=["POST"])
 @admin_if_enabled
 def find_source_duplicates_async() -> FlaskResponse:
-    """Find duplicate source files (.aaxc) with progress tracking."""
+    """Find duplicate source files (.aaxc/.aax) with progress tracking."""
     data = request.get_json() or {}
     dry_run = data.get("dry_run", True)
 

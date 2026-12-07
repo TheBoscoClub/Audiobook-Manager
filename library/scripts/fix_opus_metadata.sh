@@ -64,14 +64,14 @@ while IFS= read -r OPUS_FILE; do
     # Method 1: Search by ASIN (B followed by 9 alphanumeric chars)
     ASIN=$(echo "$BASENAME" | grep -oE 'B[0-9A-Z]{9}' | head -1)
     if [ -n "$ASIN" ]; then
-        AAXC_FILE=$(find "$SOURCES_DIR" -maxdepth 1 -name "${ASIN}*.aaxc" -type f 2>/dev/null | head -1)
+        AAXC_FILE=$(find "$SOURCES_DIR" -maxdepth 1 -type f \( -name "${ASIN}*.aaxc" -o -name "${ASIN}*.aax" \) 2>/dev/null | head -1)
     fi
 
     # Method 2: Search by ISBN (10 or 13 digit number at start)
     if [ -z "$AAXC_FILE" ]; then
         ISBN=$(echo "$BASENAME" | grep -oE '^[0-9]{10,13}' | head -1)
         if [ -n "$ISBN" ]; then
-            AAXC_FILE=$(find "$SOURCES_DIR" -maxdepth 1 -name "${ISBN}*.aaxc" -type f 2>/dev/null | head -1)
+            AAXC_FILE=$(find "$SOURCES_DIR" -maxdepth 1 -type f \( -name "${ISBN}*.aaxc" -o -name "${ISBN}*.aax" \) 2>/dev/null | head -1)
         fi
     fi
 
@@ -79,7 +79,7 @@ while IFS= read -r OPUS_FILE; do
     if [ -z "$AAXC_FILE" ]; then
         # Normalize basename: remove colons, convert spaces to underscores
         NORMALIZED_TITLE=$(echo "$BASENAME" | sed 's/:/_/g' | sed 's/ /_/g')
-        AAXC_FILE=$(find "$SOURCES_DIR" -maxdepth 1 -name "${NORMALIZED_TITLE}*.aaxc" -type f 2>/dev/null | head -1)
+        AAXC_FILE=$(find "$SOURCES_DIR" -maxdepth 1 -type f \( -name "${NORMALIZED_TITLE}*.aaxc" -o -name "${NORMALIZED_TITLE}*.aax" \) 2>/dev/null | head -1)
     fi
 
     # Method 4: Fuzzy title match (try first few words)
@@ -87,7 +87,7 @@ while IFS= read -r OPUS_FILE; do
         # Get first 3 words of title, normalize
         TITLE_START=$(echo "$BASENAME" | sed 's/:/_/g' | cut -d' ' -f1-3 | sed 's/ /_/g')
         if [ -n "$TITLE_START" ] && [ ${#TITLE_START} -gt 5 ]; then
-            AAXC_FILE=$(find "$SOURCES_DIR" -maxdepth 1 -name "${TITLE_START}*.aaxc" -type f 2>/dev/null | head -1)
+            AAXC_FILE=$(find "$SOURCES_DIR" -maxdepth 1 -type f \( -name "${TITLE_START}*.aaxc" -o -name "${TITLE_START}*.aax" \) 2>/dev/null | head -1)
         fi
     fi
 

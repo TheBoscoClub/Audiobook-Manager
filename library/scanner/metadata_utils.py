@@ -301,7 +301,7 @@ def _extract_asin_from_voucher(filepath: Path, sources_dir: Path) -> Optional[st
 
     try:
         # Recursive via the canonical Sources walk. The pattern diverges from
-        # ``iter_source_files``' default (``*.aaxc``) deliberately: this site
+        # ``iter_source_files``' default (the originals) deliberately: this site
         # wants the licence vouchers, not the originals (Audiobook-Manager-0hb).
         voucher_files = list(iter_source_files(sources_dir, ("*.voucher",)))
     except OSError:
@@ -335,13 +335,13 @@ _ASIN_FILENAME_RE = re.compile(r"^([B0-9][A-Z0-9]{9})_(.+)-AAX", re.IGNORECASE)
 
 
 def _extract_asin_from_filename(filepath: Path, sources_dir: Path) -> Optional[str]:
-    """Source 3: Extract ASIN from source filename pattern {ASIN}_Title-*.aaxc."""
+    """Source 3: Extract ASIN from source filename pattern {ASIN}_Title-*.aaxc (or .aax)."""
     book_title = _normalize_title_for_matching(filepath.stem)
     if not book_title:
         return None
 
     try:
-        # Recursive via the canonical Sources walk, default ``*.aaxc`` pattern
+        # Recursive via the canonical Sources walk, default originals patterns
         # (Audiobook-Manager-0hb). ``_ASIN_FILENAME_RE`` matches ``.name``, so
         # a nested original matches exactly as a top-level one does.
         source_files = list(iter_source_files(sources_dir))

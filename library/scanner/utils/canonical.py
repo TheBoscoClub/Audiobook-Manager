@@ -21,7 +21,7 @@ Two trees, two entry points:
   ``exclude_translated=False``), which makes the deviation visible at the call
   site and reviewable in a diff. ``iter_canonical_audiobook_files`` is the
   audio-file-shaped wrapper over it.
-- ``iter_source_files`` — the Sources tree (``.aaxc`` originals and their
+- ``iter_source_files`` — the Sources tree (``.aaxc``/``.aax`` originals and their
   sidecars). No canonicality rules apply there; the value is a single
   definition of "recursive, missing directory yields nothing".
 
@@ -49,8 +49,10 @@ CanonicalAudiobookPath = NewType("CanonicalAudiobookPath", Path)
 # Directory name whose contents are per-chapter translation artifacts.
 TRANSLATED_DIR_NAME = "translated"
 
-# Default glob for the Sources tree: Audible originals.
-SOURCE_FILE_PATTERNS: tuple[str, ...] = ("*.aaxc",)
+# Default globs for the Sources tree: Audible originals. Since 2026-10-17 new
+# books arrive as .aax (bd Audiobook-Manager-bd38.6). ``*.aax`` does not match
+# ``.aaxc``, so nothing is yielded twice.
+SOURCE_FILE_PATTERNS: tuple[str, ...] = ("*.aaxc", "*.aax")
 
 
 def is_canonical_audiobook_file(path: Path) -> bool:
@@ -136,7 +138,7 @@ def iter_source_files(
 
     Args:
         sources_dir: Root of the Sources tree. Nonexistent yields nothing.
-        patterns: ``rglob`` patterns. Defaults to ``("*.aaxc",)``.
+        patterns: ``rglob`` patterns. Defaults to ``SOURCE_FILE_PATTERNS``.
 
     Yields:
         Matching paths, in ``rglob`` order within each pattern.
