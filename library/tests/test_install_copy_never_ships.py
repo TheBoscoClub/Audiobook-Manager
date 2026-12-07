@@ -101,3 +101,30 @@ def test_no_list_found_refuses_to_copy(tmp_path: Path):
     proc = _copy(tmp_path, upgrade_text="#!/bin/bash\n")
     assert proc.returncode != 0
     assert not (tmp_path / "dest" / "library").exists()
+
+
+def test_an_unreadable_source_fails_the_copy(tmp_path: Path):
+    import os
+
+    if os.geteuid() == 0:
+        pytest.skip("root reads unreadable files")
+    src = tmp_path / "src"
+    (src / "library" / "locked").mkdir(parents=True)
+    (src / "library" / "locked" / "x.py").write_text("x")
+    (src / "library" / "ok.py").write_text("x")
+    (src / "library" / "locked").chmod(0)
+    (src / "upgrade.sh").write_text((ROOT / "upgrade.sh").read_text())
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    script = (
+        f'SCRIPT_DIR="{src}"\n'
+        + _fn("_never_ship_excludes")
+        + _fn("_install_copy_tree")
+        + f'_install_copy_tree library "{dest}" && echo COPIED\n'
+    )
+    try:
+        proc = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)
+    finally:
+        (src / "library" / "locked").chmod(0o755)
+    assert "COPIED" not in proc.stdout, proc.stdout + proc.stderr
+    assert "failed" in proc.stderr

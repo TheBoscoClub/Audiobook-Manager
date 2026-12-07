@@ -950,7 +950,14 @@ _install_copy_tree() {
     fi
     ex+=(--exclude=venv --exclude=venv.pre-upgrade --exclude=.installed-requirements.txt
         --exclude=audiobooks.db --exclude=audiobooks-dev.db --exclude=certs)
+    # install.sh has no pipefail: check both ends of the pipe, so a failed
+    # read of the source is not hidden behind a successful (partial) extract
     tar -C "${SCRIPT_DIR}" "${ex[@]}" -cf - "$dir" | $sudo_cmd tar -C "$dest" --no-same-owner -xf -
+    local -a rc=("${PIPESTATUS[@]}")
+    if [[ "${rc[0]}" -ne 0 || "${rc[1]}" -ne 0 ]]; then
+        echo "ERROR: copying ${dir} into ${dest} failed (tar ${rc[0]}/${rc[1]})" >&2
+        return 1
+    fi
 }
 
 verify_installation_permissions() {
