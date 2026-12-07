@@ -39,6 +39,7 @@ def _app_tree(tmp: Path, with_venv: bool) -> Path:
     (app / "scripts").mkdir(parents=True)
     shutil.copy2(REPO / "scripts" / "embed-cover-art.py", app / "scripts" / "embed-cover-art.py")
     shutil.copytree(REPO / "library" / "scanner", app / "library" / "scanner")
+    shutil.copy2(REPO / "library" / "config.py", app / "library" / "config.py")
     if with_venv:
         vbin = app / "library" / "venv" / "bin"
         vbin.mkdir(parents=True)
@@ -81,3 +82,27 @@ def test_user_install_wrapper_uses_the_same_command_name():
     text = (REPO / "install.sh").read_text()
     assert '["embed-cover-art.py"]="audiobook-embed-covers"' in text
     assert 'audiobook-embed-cover"' not in text and "audiobook-embed-cover " not in text
+
+
+def test_library_path_comes_from_the_installation_config(tmp_path: Path):
+    # The command once read only the environment, so run by hand it looked in
+    # the built-in /srv/audiobooks/Library, not the configured library.
+    app = _app_tree(tmp_path, with_venv=False)
+    conf = tmp_path / "home" / ".config" / "audiobooks"
+    conf.mkdir(parents=True)
+    lib = tmp_path / "configured-library"
+    (conf / "audiobooks.conf").write_text(f"AUDIOBOOKS_LIBRARY={lib}\n")
+    proc = subprocess.run(
+        [sys.executable, str(app / "scripts" / "embed-cover-art.py"), "--help"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={
+            "PATH": "/usr/bin:/bin",
+            "HOME": str(tmp_path / "home"),
+            "COLUMNS": "1000",  # argparse must not wrap the path
+            "AUDIOBOOKS_SKIP_USER_GATE": "1",
+        },
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert f"(default: {lib})" in proc.stdout, proc.stdout

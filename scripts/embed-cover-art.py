@@ -16,7 +16,7 @@ artifacts almost never have a sibling image, so they are reported as
 Usage:
     python3 embed-cover-art.py [--dry-run] [--parallel N]
 
-Configuration is read from environment variables:
+Paths come from library/config.py (environment, then audiobooks.conf):
     AUDIOBOOKS_LIBRARY - Path to audiobook library directory
     AUDIOBOOKS_LOGS    - Path to log directory
 """
@@ -78,9 +78,12 @@ if _LIB_DIR.is_dir() and str(_LIB_DIR) not in sys.path:
 # noqa on the import: it must follow the sys.path insert above.
 from scanner.utils.canonical import iter_library_files  # noqa: E402
 
-# Configuration from environment with defaults
-LIBRARY_DIR = os.environ.get("AUDIOBOOKS_LIBRARY", "/srv/audiobooks/Library")
-LOG_DIR = os.environ.get("AUDIOBOOKS_LOGS", "/var/log/audiobooks")
+# Paths as the rest of the app reads them: environment, then the installation's
+# audiobooks.conf, then built-in defaults (bd Audiobook-Manager-b0my.11).
+from config import AUDIOBOOKS_LIBRARY, AUDIOBOOKS_LOGS  # noqa: E402
+
+LIBRARY_DIR = str(AUDIOBOOKS_LIBRARY)
+LOG_DIR = str(AUDIOBOOKS_LOGS)
 LOG_FILE = os.path.join(LOG_DIR, "embed_cover_art.log")
 
 

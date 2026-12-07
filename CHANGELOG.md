@@ -157,6 +157,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `mutagen is required`; the script now re-runs itself once under the app venv beside it
   (`<app>/library/venv/bin/python`) (bd `Audiobook-Manager-b0my.11`)
   - A user install's venv wrapper is now named `audiobook-embed-covers` too, not `audiobook-embed-cover`
+  - It reads `AUDIOBOOKS_LIBRARY` and `AUDIOBOOKS_LOGS` through `library/config.py` (environment, then
+    `audiobooks.conf`); it read only the environment, so run by hand it looked in the built-in `/srv/audiobooks/Library`
 
 - **Every installed command answers `-h`/`--help` before doing any work**: `audiobook-convert --help` started a second
   converter loop, and `audiobook-api`, `-web`, `-import`, `-scan`, `-start`/`-stop`/`-enable`/`-disable`, `-download`
