@@ -319,6 +319,8 @@ def _fake_project(tmp_path: Path) -> Path:
     (proj / "docs" / "reference-system.yml").write_text("ref: 1\n")
     (proj / "etc" / "audiobooks.conf.example").write_text("# example\n")
     shutil.copy2(UNINSTALL, proj / "uninstall.sh")
+    # install.sh reads its never-ship list from the sibling upgrade.sh (b0my.13)
+    shutil.copy2(ROOT / "upgrade.sh", proj / "upgrade.sh")
     _seed_dev(proj)
     return proj
 
@@ -328,7 +330,12 @@ def _install_slice(func: str, start_marker: str, end_marker: str) -> str:
     f = text.index(f"{func}() {{")
     start = text.index(start_marker, f)
     end = text.index(end_marker, start)
-    return text[start:end]
+    # the slice copies trees with these helpers (bd Audiobook-Manager-b0my.13)
+    helpers = ""
+    for name in ("_never_ship_excludes", "_install_copy_tree"):
+        h = text.index(f"{name}() {{")
+        helpers += text[h : text.index("\n}\n", h) + 3]
+    return helpers + text[start:end]
 
 
 def test_system_install_plants_uninstaller_and_no_dev(tmp_path):
