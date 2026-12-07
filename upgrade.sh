@@ -2378,6 +2378,19 @@ install_uninstaller() {
 # Core Upgrade
 # -----------------------------------------------------------------------------
 
+# _upgrade_step LABEL COMMAND... — run one installed-file step of do_upgrade.
+# do_upgrade runs with errexit off, so a failed cp/rsync used to pass unseen
+# and the upgrade reported complete over stale files (bd Audiobook-Manager-so9c).
+# A failure prints the label and appends it to do_upgrade's failed_steps.
+_upgrade_step() {
+    local label="$1"
+    shift
+    "$@" && return 0
+    echo -e "${RED}  Error: ${label} failed${NC}"
+    failed_steps+=("$label")
+    return 1
+}
+
 do_upgrade() {
     # Disable errexit inside the upgrade — functions like compare_versions use
     # nonzero return codes for flow control, and the EXIT trap (_cleanup_on_exit)
@@ -2448,14 +2461,11 @@ do_upgrade() {
                 if [[ "$DRY_RUN" == "true" ]]; then
                     echo "  [DRY-RUN] Would update: $script_name"
                 else
-                    if [[ -n "$use_sudo" ]]; then
-                        sudo cp "$script" "$target/scripts/"
-                        sudo chmod +x "$target/scripts/$script_name"
-                    else
-                        cp "$script" "$target/scripts/"
-                        chmod +x "$target/scripts/$script_name"
-                    fi
-                    echo "  Updated: $script_name"
+                    _upgrade_step "copy scripts/${script_name}" \
+                        $use_sudo cp "$script" "$target/scripts/" \
+                        && _upgrade_step "chmod scripts/${script_name}" \
+                            $use_sudo chmod +x "$target/scripts/$script_name" \
+                        && echo "  Updated: $script_name"
                 fi
             fi
         done
@@ -2468,14 +2478,11 @@ do_upgrade() {
             if [[ "$DRY_RUN" == "true" ]]; then
                 echo "  [DRY-RUN] Would update: $script"
             else
-                if [[ -n "$use_sudo" ]]; then
-                    sudo cp "${project}/${script}" "$target/scripts/"
-                    sudo chmod +x "$target/scripts/${script}"
-                else
-                    cp "${project}/${script}" "$target/scripts/"
-                    chmod +x "$target/scripts/${script}"
-                fi
-                echo "  Updated: $script"
+                _upgrade_step "copy ${script} into scripts/" \
+                    $use_sudo cp "${project}/${script}" "$target/scripts/" \
+                    && _upgrade_step "chmod scripts/${script}" \
+                        $use_sudo chmod +x "$target/scripts/${script}" \
+                    && echo "  Updated: $script"
             fi
         fi
     done
@@ -2491,12 +2498,9 @@ do_upgrade() {
         if [[ "$DRY_RUN" == "true" ]]; then
             echo "  [DRY-RUN] Would update: audiobook-config.sh"
         else
-            if [[ -n "$use_sudo" ]]; then
-                sudo cp "${project}/lib/audiobook-config.sh" "$target/lib/"
-            else
-                cp "${project}/lib/audiobook-config.sh" "$target/lib/"
-            fi
-            echo "  Updated: audiobook-config.sh"
+            _upgrade_step "copy lib/audiobook-config.sh" \
+                $use_sudo cp "${project}/lib/audiobook-config.sh" "$target/lib/" \
+                && echo "  Updated: audiobook-config.sh"
         fi
     fi
 
@@ -2518,11 +2522,8 @@ do_upgrade() {
                 --exclude='certs'
             )
 
-            if [[ -n "$use_sudo" ]]; then
-                sudo rsync "${rsync_args[@]}" "${project}/library/" "$target/library/"
-            else
-                rsync "${rsync_args[@]}" "${project}/library/" "$target/library/"
-            fi
+            _upgrade_step "sync library/" \
+                $use_sudo rsync "${rsync_args[@]}" "${project}/library/" "$target/library/"
 
             # Purge any dev artifacts a prior (pre-fix) sync left behind — the
             # library rsync's --exclude patterns shield already-present copies
@@ -2542,11 +2543,8 @@ do_upgrade() {
             echo "  [DRY-RUN] Would sync converter/"
         else
             local rsync_args=(-av --delete "${_NEVER_SHIP_EXCLUDES[@]}")
-            if [[ -n "$use_sudo" ]]; then
-                sudo rsync "${rsync_args[@]}" "${project}/converter/" "$target/converter/"
-            else
-                rsync "${rsync_args[@]}" "${project}/converter/" "$target/converter/"
-            fi
+            _upgrade_step "sync converter/" \
+                $use_sudo rsync "${rsync_args[@]}" "${project}/converter/" "$target/converter/"
         fi
     fi
 
@@ -2559,12 +2557,9 @@ do_upgrade() {
                 if [[ "$DRY_RUN" == "true" ]]; then
                     echo "  [DRY-RUN] Would update: $file_name"
                 else
-                    if [[ -n "$use_sudo" ]]; then
-                        sudo cp "$file" "$target/systemd/"
-                    else
-                        cp "$file" "$target/systemd/"
-                    fi
-                    echo "  Updated: $file_name"
+                    _upgrade_step "copy systemd template ${file_name}" \
+                        $use_sudo cp "$file" "$target/systemd/" \
+                        && echo "  Updated: $file_name"
                 fi
             fi
         done
@@ -2596,10 +2591,13 @@ do_upgrade() {
                         echo "  [DRY-RUN] Would move: $unit_name (${SYSTEM_UNIT_LEGACY_DIR} -> ${SYSTEM_UNIT_DIR})"
                     fi
                 else
-                    $use_sudo cp "$unit_file" "${SYSTEM_UNIT_DIR}/${unit_name}"
-                    $use_sudo chmod 644 "${SYSTEM_UNIT_DIR}/${unit_name}"
-                    echo "  Installed: $unit_name"
-                    _retire_legacy_unit "$unit_name" "$use_sudo"
+                    if _upgrade_step "install unit ${unit_name}" \
+                        $use_sudo cp "$unit_file" "${SYSTEM_UNIT_DIR}/${unit_name}" \
+                        && _upgrade_step "chmod unit ${unit_name}" \
+                            $use_sudo chmod 644 "${SYSTEM_UNIT_DIR}/${unit_name}"; then
+                        echo "  Installed: $unit_name"
+                        _retire_legacy_unit "$unit_name" "$use_sudo"
+                    fi
                 fi
             fi
         done

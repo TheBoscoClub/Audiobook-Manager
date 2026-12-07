@@ -152,6 +152,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A failed copy of an installed file fails the upgrade**: `do_upgrade` runs with errexit off, so a `cp`, `chmod` or
+  `rsync` that failed for `scripts/`, `upgrade.sh`/`migrate-api.sh`, `lib/audiobook-config.sh`, `library/`,
+  `converter/`, the systemd templates or the unit files went unseen and the upgrade reported complete over stale files;
+  each step now goes through `_upgrade_step`, which lists it under `Upgrade incomplete` and fails the run
+  (bd `Audiobook-Manager-so9c`)
+
 - **Upgrades no longer ship test and coverage output into `library/`**: `.mypy_cache/`, `.benchmarks/`, `htmlcov/`,
   `coverage_html/` (coverage HTML embeds source), `coverage.json`, `coverage.xml`, `.coverage` and `test-output.log`
   join `_NEVER_SHIP_EXCLUDES`, and the purge after each library sync removes copies a prior sync left, `.test-sandbox/`
