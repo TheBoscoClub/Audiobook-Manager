@@ -358,6 +358,54 @@ matches_main_title() {
     awk -v t="$title" '$0 == t || index(t, $0 " ") == 1 { found = 1; exit } END { exit !found }' "$index_file"
 }
 
+# Word signature in awk: the title's words (split on single spaces, as
+# get_word_signature does) sorted bytewise and joined by one space. Two titles
+# have the same word set exactly when their signatures are equal. One awk
+# process signs a whole file, where get_word_signature costs five processes per
+# title (bd Audiobook-Manager-bd38.7).
+AWK_WORD_SIG='function sig(s,   n, w, i, j, t, r) {
+    n = split(s, w, / /)
+    for (i = 2; i <= n; i++) {
+        # Concatenating "" forces a string compare: split() makes number-like
+        # words strnums, which awk would otherwise compare numerically.
+        t = w[i] ""
+        for (j = i - 1; j >= 1 && (w[j] "") > t; j--) w[j + 1] = w[j]
+        w[j + 1] = t
+    }
+    r = ""
+    for (i = 1; i <= n; i++) r = r (i > 1 ? " " : "") w[i]
+    return r
+}'
+
+# build_word_signature_index: converted_sig.idx, one signature per converted.idx
+# line, built once per queue build. Rebuilt every time because converted.idx
+# also grows through --quick-update between rebuilds.
+build_word_signature_index() {
+    awk "$AWK_WORD_SIG"'
+        { print sig($0) }' "$INDEX_DIR/converted.idx" >"$INDEX_DIR/converted_sig.idx"
+}
+
+# matches_word_set TITLE: exit 0 when a converted title has the same word set
+# as TITLE (same words, any order). One awk and one grep, however long the library.
+matches_word_set() {
+    local index_file="$INDEX_DIR/converted_sig.idx" sig
+    [[ -s "$index_file" ]] || return 1
+    sig=$(awk -v t="$1" "$AWK_WORD_SIG"' BEGIN { print sig(t) }')
+    grep -qFx -e "$sig" "$index_file"
+}
+
+# first_converted_prefix_of TITLE: print the first converted title that starts
+# with TITLE and a space ("trial" never matches "trials"); exit 1 when none.
+first_converted_prefix_of() {
+    awk -v t="$1" 'index($0, t " ") == 1 { print; found = 1; exit } END { exit !found }' "$INDEX_DIR/converted.idx"
+}
+
+# first_converted_starting_title TITLE: print the first converted title that
+# TITLE starts with, followed by a space; exit 1 when none.
+first_converted_starting_title() {
+    awk -v t="$1" 'index(t, $0 " ") == 1 { print; found = 1; exit } END { exit !found }' "$INDEX_DIR/converted.idx"
+}
+
 # Extract first N significant words from a title (for fuzzy matching)
 get_title_prefix() {
     local title="$1"
@@ -560,6 +608,9 @@ build_queue() {
     local converted_asin_idx="$INDEX_DIR/converted_asins.idx"
     local converted_title_idx="$INDEX_DIR/converted.idx"
 
+    # Sign the converted titles once; every source below looks itself up in it
+    build_word_signature_index
+
     # Load checksum duplicates for filtering
     load_checksum_duplicates
 
@@ -629,17 +680,10 @@ build_queue() {
                 fi
                 # Try word-set match: same words, different order
                 # Handles cases like "Bill Bryson's Appliance... Ep.1: Title" vs "Ep.1: Title (Bill Bryson's...)"
-                if ! $found; then
-                    local source_sig=$(get_word_signature "$normalized")
-                    while IFS= read -r conv_title; do
-                        local conv_sig=$(get_word_signature "$conv_title")
-                        if [[ "$source_sig" == "$conv_sig" ]]; then
-                            matched_title=$((matched_title + 1))
-                            log "  Word-set match (no ASIN): $normalized"
-                            found=true
-                            break
-                        fi
-                    done <"$converted_title_idx"
+                if ! $found && matches_word_set "$normalized"; then
+                    matched_title=$((matched_title + 1))
+                    log "  Word-set match (no ASIN): $normalized"
+                    found=true
                 fi
                 if ! $found; then
                     echo "$path" >>"$queue_file"
@@ -671,24 +715,15 @@ build_queue() {
                 fi
                 # Prefix match: source is prefix of converted (source shorter)
                 # Require word boundary (space after prefix) to avoid "trial" matching "trials"
-                if ! $title_matched; then
-                    while IFS= read -r conv_title; do
-                        if [[ "$conv_title" == "$normalized "* ]]; then
-                            title_matched=true
-                            log "  Prefix match (ASIN fallback): $normalized matches $conv_title"
-                            break
-                        fi
-                    done <"$converted_title_idx"
+                local conv_title
+                if ! $title_matched && conv_title=$(first_converted_prefix_of "$normalized"); then
+                    title_matched=true
+                    log "  Prefix match (ASIN fallback): $normalized matches $conv_title"
                 fi
                 # Prefix match: converted is prefix of source (source longer)
-                if ! $title_matched; then
-                    while IFS= read -r conv_title; do
-                        if [[ "$normalized" == "$conv_title "* ]]; then
-                            title_matched=true
-                            log "  Prefix match (ASIN fallback): $conv_title matches $normalized"
-                            break
-                        fi
-                    done <"$converted_title_idx"
+                if ! $title_matched && conv_title=$(first_converted_starting_title "$normalized"); then
+                    title_matched=true
+                    log "  Prefix match (ASIN fallback): $conv_title matches $normalized"
                 fi
                 # Main-title match: the converted book's whole main title
                 # starts this title (same book, another subtitle)
@@ -697,16 +732,9 @@ build_queue() {
                     log "  Main-title match (ASIN fallback): $normalized"
                 fi
                 # Word-set match: same words, different order
-                if ! $title_matched; then
-                    local source_sig=$(get_word_signature "$normalized")
-                    while IFS= read -r conv_title; do
-                        local conv_sig=$(get_word_signature "$conv_title")
-                        if [[ "$source_sig" == "$conv_sig" ]]; then
-                            title_matched=true
-                            log "  Word-set match (ASIN fallback): $normalized"
-                            break
-                        fi
-                    done <"$converted_title_idx"
+                if ! $title_matched && matches_word_set "$normalized"; then
+                    title_matched=true
+                    log "  Word-set match (ASIN fallback): $normalized"
                 fi
 
                 if $title_matched; then

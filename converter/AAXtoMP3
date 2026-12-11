@@ -589,7 +589,7 @@ validate_aax() {
     fi
 
     # Clear the errexit value we want to capture the output of the ffprobe below.
-    set +e errexit
+    set +o errexit
 
     # Take a look at the aax file and see if it is valid. If the source file is aaxc, we give ffprobe additional flags
     output="$("$FFPROBE" -loglevel warning ${decrypt_param} -i "${media_file}" 2>&1)"
@@ -617,7 +617,7 @@ validate_aax() {
     debug "$output"
 
     # Turn it back on.  ffprobe is done.
-    set -e errexit
+    set -o errexit
 }
 
 validate_extra_files() {
@@ -639,10 +639,10 @@ validate_extra_files() {
     extra_dirname="$(dirname "${extra_media_file}")"
     extra_find_command='$FIND "${extra_dirname}" -maxdepth 1 -regex ".*/${extra_title##*/}_([0-9]+)\.jpg"'
     # We want the output of the find command, we will turn errexit on later
-    set +e errexit
+    set +o errexit
     extra_cover_file="$(eval ${extra_find_command})"
     extra_eval_comm="$(eval echo ${extra_find_command})"
-    set -e errexit
+    set -o errexit
 
     if [[ "${aaxc}" == "1" ]]; then
         # bash trick to get file w\o extention (delete from end to the first '.')
@@ -888,7 +888,9 @@ for aax_file; do
 
     if [[ "${noclobber}" = "1" ]] && [[ -d "${output_directory}" ]]; then
         log "Noclobber enabled but directory '${output_directory}' exists. Skipping to avoid overwriting"
-        rm -f "${metadata_file:?}" "${tmp_chapter_file:?}"
+        rm -f "${metadata_file:?}"
+        # tmp_chapter_file exists only in single-file mode with audible-cli chapters
+        [[ -n "${tmp_chapter_file:-}" ]] && rm -f "${tmp_chapter_file}"
         continue
     fi
     mkdir -p "${output_directory}"
