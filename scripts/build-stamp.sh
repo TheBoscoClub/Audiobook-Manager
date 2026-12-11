@@ -28,11 +28,16 @@ fi
 src="$1"
 carried="${src}/BUILD_INFO"
 
+# Read-only git calls. safe.directory: the web upgrade helper runs as root on
+# a checkout owned by another user, which git otherwise refuses as "dubious
+# ownership" (the stamp would then read "unknown").
+_git() { git -c safe.directory='*' -C "$src" "$@"; }
+
 commit="unknown"
 dirty="false"
-if head=$(git -C "$src" rev-parse --verify -q HEAD 2>/dev/null); then
+if head=$(_git rev-parse --verify -q HEAD 2>/dev/null); then
     commit="$head"
-    if [[ -n "$(git -C "$src" status --porcelain --untracked-files=no 2>/dev/null)" ]]; then
+    if [[ -n "$(_git status --porcelain --untracked-files=no 2>/dev/null)" ]]; then
         dirty="true"
     fi
 elif [[ -f "$carried" ]] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert isinstance(d.get("commit"), str)' "$carried" 2>/dev/null; then

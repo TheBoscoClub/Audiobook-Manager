@@ -480,8 +480,10 @@ def _caddy_fixture(tmp_path: Path, *, age_s: int, body: str = _HELPER_JSON, help
     stub_dir = tmp_path / "stubbin"
     stub_dir.mkdir()
     stub = stub_dir / "systemctl"
-    # A stub that never calls systemctl itself: 0 = active, 3 = inactive.
-    stub.write_text(f"#!/bin/bash\nexit {0 if helper_active else 3}\n")
+    # A stub that never calls systemctl itself. The helper is a oneshot unit:
+    # while it runs, `is-active` prints "activating" and exits 3.
+    state = "activating" if helper_active else "inactive"
+    stub.write_text(f"#!/bin/bash\necho {state}\nexit 3\n")
     stub.chmod(0o755)
     return fx, status, f"{stub_dir}:{os.environ['PATH']}"
 

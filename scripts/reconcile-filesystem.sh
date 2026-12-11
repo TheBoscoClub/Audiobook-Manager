@@ -639,10 +639,15 @@ _reconcile_stale_caddy_status() {
     grep -q '"running"' "$status" 2>/dev/null && grep -q '"stage"' "$status" 2>/dev/null || return 0
     local stale_min="${CADDY_STATUS_STALE_MIN:-60}"
     [[ -n "$(find "$status" -maxdepth 0 -mmin "+${stale_min}" 2>/dev/null)" ]] || return 0
-    if command -v systemctl >/dev/null 2>&1 &&
-        systemctl is-active --quiet audiobook-upgrade-helper.service 2>/dev/null; then
-        return 0
+    # The helper is a oneshot unit: while it runs its state is "activating",
+    # for which `is-active --quiet` exits non-zero, so read the state itself.
+    local helper_state=""
+    if command -v systemctl >/dev/null 2>&1; then
+        helper_state=$(systemctl is-active audiobook-upgrade-helper.service 2>/dev/null || true)
     fi
+    case "$helper_state" in
+        active | activating | reloading | deactivating) return 0 ;;
+    esac
     _issue "stale upgrade status mirror: $status (older than ${stale_min} min, no upgrade helper running)"
     if _should_act; then
         $USE_SUDO rm -f "${status:?}" 2>/dev/null && _fix "removed stale upgrade status $status"

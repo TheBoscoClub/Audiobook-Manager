@@ -821,7 +821,8 @@ check_for_updates() {
             # known; an install without BUILD_INFO keeps the old behaviour.
             local proj_commit inst_commit
             proj_commit=$(_build_stamp_commit < <(bash "${project}/scripts/build-stamp.sh" "$project" 2>/dev/null))
-            inst_commit=$(_build_stamp_commit <"${installed}/BUILD_INFO" 2>/dev/null)
+            inst_commit=""
+            [[ -f "${installed}/BUILD_INFO" ]] && inst_commit=$(_build_stamp_commit <"${installed}/BUILD_INFO")
             if [[ -n "$proj_commit" && "$proj_commit" != "unknown" &&
                 -n "$inst_commit" && "$inst_commit" != "unknown" &&
                 "$proj_commit" != "$inst_commit" ]]; then
