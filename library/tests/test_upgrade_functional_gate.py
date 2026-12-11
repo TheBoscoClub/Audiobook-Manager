@@ -434,7 +434,7 @@ def test_probe_waits_for_an_api_that_is_still_starting(tmp_path):
             "time.sleep(3)\n"
             "class H(http.server.BaseHTTPRequestHandler):\n"
             "    def do_GET(self):\n"
-            "        b=b'{\"status\": \"ok\"}'; self.send_response(200); self.end_headers(); self.wfile.write(b)\n"
+            '        b=b\'{"status": "ok"}\'; self.send_response(200); self.end_headers(); self.wfile.write(b)\n'
             "    def log_message(self,*a): pass\n"
             "http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()\n",
             str(port),
