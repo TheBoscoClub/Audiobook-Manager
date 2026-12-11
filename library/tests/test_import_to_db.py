@@ -755,3 +755,64 @@ class TestEdgeCases:
         assert hashed_count == 1  # Only one book has a hash
 
         conn.close()
+
+
+class TestReimportKeepsIds:
+    """bd Audiobook-Manager-kyvs.1: a reimport deleted every book and re-inserted
+    it under a new id, orphaning every row keyed by audiobooks.id (subtitles,
+    translations, positions in the auth DB)."""
+
+    def _run(self, db, schema, json_path):
+        from backend import import_to_db
+
+        with (
+            patch.object(import_to_db, "DB_PATH", db),
+            patch.object(import_to_db, "SCHEMA_PATH", schema),
+            patch.object(import_to_db, "JSON_PATH", json_path),
+        ):
+            conn = import_to_db.create_database()
+            import_to_db.import_audiobooks(conn)
+            conn.commit()
+        return conn
+
+    def test_reimport_keeps_each_books_id_and_its_dependent_rows(
+        self, temp_db_path, temp_schema_path, temp_json_path
+    ):
+        conn = self._run(temp_db_path, temp_schema_path, temp_json_path)
+        before = dict(conn.execute("SELECT file_path, id FROM audiobooks").fetchall())
+        book_id = before["/test/path/book1.opus"]
+        conn.execute(
+            "INSERT INTO chapter_subtitles (audiobook_id, chapter_index, locale, vtt_path)"
+            " VALUES (?, 0, 'zh-Hans', '/x.vtt')",
+            (book_id,),
+        )
+        conn.commit()
+        conn.close()
+
+        conn = self._run(temp_db_path, temp_schema_path, temp_json_path)
+        after = dict(conn.execute("SELECT file_path, id FROM audiobooks").fetchall())
+        orphans = conn.execute(
+            "SELECT COUNT(*) FROM chapter_subtitles"
+            " WHERE audiobook_id NOT IN (SELECT id FROM audiobooks)"
+        ).fetchone()[0]
+        conn.close()
+        assert after == before
+        assert orphans == 0
+
+    def test_new_book_never_takes_a_removed_books_id(
+        self, temp_db_path, temp_schema_path, temp_json_path, tmp_path
+    ):
+        conn = self._run(temp_db_path, temp_schema_path, temp_json_path)
+        old_ids = {r[0] for r in conn.execute("SELECT id FROM audiobooks")}
+        conn.close()
+
+        data = json.loads(temp_json_path.read_text())
+        data["audiobooks"][1]["file_path"] = "/test/path/replacement.opus"
+        changed = tmp_path / "changed.json"
+        changed.write_text(json.dumps(data))
+        conn = self._run(temp_db_path, temp_schema_path, changed)
+        new_id = conn.execute(
+            "SELECT id FROM audiobooks WHERE file_path = '/test/path/replacement.opus'"
+        ).fetchone()[0]
+        conn.close()
+        assert new_id not in old_ids

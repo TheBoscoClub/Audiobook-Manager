@@ -161,6 +161,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Reimporting the database keeps every book's id** — `import_to_db.py` (the Utilities page's *Reimport* and
+  `audiobook-import`) deleted every book and re-inserted it under a new id, cutting it off from its subtitles,
+  translations, sampler and streaming rows and from users' positions and history in the auth database; it now
+  re-inserts each book under the id its `file_path` had, and a new book still gets a never-used id
+  (bd `Audiobook-Manager-kyvs.1`)
 - **An outage no longer shows the upgrade page because of a leftover status file** — the reconciler at the end of
   every install and upgrade removes `<caddy dir>/upgrade-status.json` when it is the helper's file, older than
   `CADDY_STATUS_STALE_MIN` minutes (default 60) and no `audiobook-upgrade-helper` is running; helpers before 8.7.1

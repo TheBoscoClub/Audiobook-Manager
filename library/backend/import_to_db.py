@@ -485,6 +485,12 @@ def import_audiobooks(conn):
     preserved_enrichment = _preserve_enrichment(cursor)
     preserved_categories = _preserve_categories(cursor)
     preserved_reviews = _preserve_reviews(cursor)
+    # Keep each book's id: subtitles, translations, playback positions (auth
+    # DB) and other rows key on audiobooks.id, and a new id orphans them all
+    # (bd Audiobook-Manager-kyvs.1). file_path is UNIQUE; a book not seen
+    # before gets NULL here and AUTOINCREMENT gives it a never-used id.
+    preserved_ids = dict(cursor.execute("SELECT file_path, id FROM audiobooks").fetchall())
+    print(f"  Preserved ids for {len(preserved_ids)} audiobooks")
 
     # Clear existing data
     for table in _CLEAR_TABLES:
@@ -511,14 +517,15 @@ def import_audiobooks(conn):
         cursor.execute(
             """
             INSERT INTO audiobooks (
-                title, author, narrator, publisher, series,
+                id, title, author, narrator, publisher, series,
                 duration_hours, duration_formatted, chapter_count, file_size_mb,
                 file_path, cover_path, format, quality, description,
                 sha256_hash, hash_verified_at, asin,
                 published_year, published_date, acquired_date
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
             (
+                preserved_ids.get(file_path),
                 book.get("title"),
                 book.get("author"),
                 narrator,
