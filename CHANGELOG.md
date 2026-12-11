@@ -161,6 +161,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A fresh install enables its core services** — `install.sh` named `audiobook-api`, `-proxy`, `-redirect`,
+  `-converter`, `-mover` and `-scheduler` without `.service`, so its enable step found no such unit file and skipped
+  them silently; they ran only because `audiobook.target` pulled them in. The names are complete and the step
+  treats a bare name as a `.service` (bd `Audiobook-Manager-b0my.3`)
 - **A fresh install no longer fails its own check while the services are still starting** — the smoke probe waits
   up to `SMOKE_HEALTH_WAIT_SECS` seconds (default 60) for `/api/system/health` instead of asking once, and the
   release gate and the probe's schema check wait `SQLITE_BUSY_TIMEOUT_MS` (default 15000) for a database lock and

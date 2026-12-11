@@ -460,3 +460,15 @@ def test_probe_schema_check_waits_out_a_short_lock(tmp_path):
     out = _gate_under_lock(tmp_path, 1.5, call="probe")
     assert "missing" not in out, out
     assert "DB column:" in out, out
+
+
+def test_install_enable_loop_names_real_unit_files():
+    """bd Audiobook-Manager-b0my.3: install.sh passed 'audiobook-api' etc. without
+    '.service'; _enable_unit_smart looks for ${UNIT_DIR}/<name>, found nothing and
+    returned silently, so six core services stayed disabled after a fresh install."""
+    text = (REPO / "install.sh").read_text()
+    loop = re.search(r"for svc in (audiobook-api[^;]+); do\s+_enable_unit_smart", text)
+    assert loop, "enable loop not found"
+    names = loop.group(1).split()
+    missing = [n for n in names if not (REPO / "systemd" / n).is_file()]
+    assert missing == [], missing

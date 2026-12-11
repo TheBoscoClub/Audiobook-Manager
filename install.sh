@@ -2176,6 +2176,9 @@ EOF
         # shell library is reachable on the target.
         _enable_unit_smart() {
             local unit="$1"
+            # A bare name is a .service: looking up ${UNIT_DIR}/audiobook-api
+            # found nothing and skipped six core units (bd Audiobook-Manager-b0my.3).
+            [[ "$unit" == *.* ]] || unit="${unit}.service"
             local unit_file="${UNIT_DIR}/${unit}"
             [[ ! -f "$unit_file" ]] && return 0
 
@@ -2251,7 +2254,7 @@ EOF
         # and must be enabled so tmpfs staging is flushed on clean shutdown
         # (the helper above detects shutdown-only WantedBy and skips --now).
         sudo systemctl enable audiobook.target 2>/dev/null || true
-        for svc in audiobook-api audiobook-proxy audiobook-redirect audiobook-converter audiobook-mover audiobook-downloader.timer audiobook-scheduler audiobook-enrichment.timer audiobook-stream-translate audiobook-shutdown-saver.service audiobook-translation-monitor-live.timer audiobook-translation-monitor-sampler.timer audiobook-translation-reaper.timer; do
+        for svc in audiobook-api.service audiobook-proxy.service audiobook-redirect.service audiobook-converter.service audiobook-mover.service audiobook-downloader.timer audiobook-scheduler.service audiobook-enrichment.timer audiobook-stream-translate.service audiobook-shutdown-saver.service audiobook-translation-monitor-live.timer audiobook-translation-monitor-sampler.timer audiobook-translation-reaper.timer; do
             _enable_unit_smart "$svc"
         done
         # Explicit enable for streaming translation worker (belt-and-suspenders
