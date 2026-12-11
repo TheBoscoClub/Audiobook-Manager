@@ -165,6 +165,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every install and upgrade removes `<caddy dir>/upgrade-status.json` when it is the helper's file, older than
   `CADDY_STATUS_STALE_MIN` minutes (default 60) and no `audiobook-upgrade-helper` is running; helpers before 8.7.1
   left it behind, and Caddy reads its presence as an upgrade in progress (bd `Audiobook-Manager-42i`)
+- **QA module 6c no longer puts the TOTP secret on a command line** — the step used the whole multi-environment secrets
+  file as one secret and interpolated it into a `python3 -c` argument, visible in the process list; the new
+  `.claude/diagnostics/qa_totp_code.py` picks only the block whose header names QA, TOTP and `$AUDIOBOOKS_QA_USER` as
+  whole words and keeps the secret inside its own process (bd `Audiobook-Manager-civ6`)
 - **Podcast series typed as shows are no longer downloaded** — Audible types some series `Show`, delivered as
   `Periodical`; the podcast filter tested only `Podcast`, so they passed and sat in the retry state (bd
   `Audiobook-Manager-b0my.8`)
