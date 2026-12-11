@@ -18,6 +18,18 @@
 _AUDIOBOOKS_CONFIG_LOADED=1
 
 # -----------------------------------------------------------------------------
+# Helper: true when a login profile (/etc/profile.d, ~/.profile) is sourcing
+# this library, where messages would land in every login
+# -----------------------------------------------------------------------------
+_ab_from_profile() {
+    local _ab_src
+    for _ab_src in "${BASH_SOURCE[@]}"; do
+        [[ "$_ab_src" == */profile.d/* || "$_ab_src" == */profile ]] && return 0
+    done
+    return 1
+}
+
+# -----------------------------------------------------------------------------
 # Helper: Load config file if it exists
 # -----------------------------------------------------------------------------
 _load_config_file() {
@@ -31,10 +43,7 @@ _load_config_file() {
     # and with one line anywhere else, where a script is about to run without
     # the installation's settings.
     if [[ ! -r "$config_file" ]]; then
-        local _ab_src
-        for _ab_src in "${BASH_SOURCE[@]}"; do
-            [[ "$_ab_src" == */profile.d/* || "$_ab_src" == */profile ]] && return 0
-        done
+        _ab_from_profile && return 0
         echo "audiobook-config: $config_file is not readable by $(id -un); using defaults" >&2
         return 0
     fi
@@ -51,6 +60,16 @@ _load_config_file() {
 
         # Keys become variable names (and were once eval'd): accept identifiers only
         [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+
+        # Never export what changes how programs load or shells start: root
+        # processes (upgrade helper, operator sudo commands) source this file
+        # (bd Audiobook-Manager-ur75.7).
+        case "$key" in
+            LD_* | BASH_ENV | ENV | BASH_FUNC_* | BASHOPTS | SHELLOPTS | PROMPT_COMMAND | PS4 | IFS | CDPATH | GLOBIGNORE | PATH | HOME | SHELL | PYTHON* | PERL5* | PERLLIB | RUBYOPT | RUBYLIB | NODE_OPTIONS | NODE_PATH | GCONV_PATH | HOSTALIASES | LOCPATH | MALLOC_* | GLIBC_TUNABLES | TMPDIR)
+                _ab_from_profile || echo "audiobook-config: ignoring ${key} in ${config_file}: not a setting this library exports" >&2
+                continue
+                ;;
+        esac
 
         # Leading tilde means the invoking user's home
         # shellcheck disable=SC2088  # matching the literal text '~/', not expanding it

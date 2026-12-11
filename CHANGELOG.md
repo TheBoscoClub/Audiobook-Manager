@@ -363,6 +363,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **The config loader no longer exports loader and shell-hook variables** — `lib/audiobook-config.sh` exported any
+  identifier key from a config file into the root processes that source it; it now ignores `LD_*`, `BASH_ENV`, `ENV`,
+  `PATH`, `HOME`, `PYTHON*`, `PERL5*`, `NODE_OPTIONS`, `TMPDIR` and similar keys with one warning line (none at login)
+  (bd `Audiobook-Manager-ur75.7`)
 - **The installed application tree and its venv are root-owned**: `/opt/audiobooks` belonged to the `audiobooks`
   service account, yet root runs it (the upgrade helper runs its scripts and pip in its venv; the operator runs its
   commands with `sudo`), so anything running as that account could plant code for root; `install.sh` and `upgrade.sh`
