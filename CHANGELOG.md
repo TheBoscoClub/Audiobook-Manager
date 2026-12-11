@@ -156,6 +156,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The queue rebuild no longer takes an hour** — the title fallback for a source whose ASIN is not converted walked
+  every converted title in bash, signing each word set with a five-process pipeline, about 22 s per source; the
+  builder now signs the converted titles once per run (`converted_sig.idx`) and looks each source up with one `awk`
+  and one `grep`, and the prefix rules run in one `awk` each; the matching rules and their word boundaries are
+  unchanged (bd `Audiobook-Manager-bd38.7`)
+
+- **`AAXtoMP3 --no-clobber` skips an existing book instead of aborting** — the skip path removed an unset
+  `tmp_chapter_file` under `nounset`; and `set -e errexit` / `set +e errexit` are now `set -o errexit` /
+  `set +o errexit`, so they no longer overwrite the function's positional parameters with the word `errexit` (bd
+  `Audiobook-Manager-q8e`)
+
 - **Podcast series typed as shows are no longer downloaded** — Audible types some series `Show`, delivered as
   `Periodical`; the podcast filter tested only `Podcast`, so they passed and sat in the retry state (bd
   `Audiobook-Manager-b0my.8`)
