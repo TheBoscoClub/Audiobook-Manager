@@ -175,7 +175,8 @@ show_help() {
     echo "  --delete-data      Delete all audiobook data AND wipe state (no prompt)"
     echo ""
     echo "  Note: State (database, auth keys, covers, config) is preserved by"
-    echo "  default unless --delete-data is explicitly passed."
+    echo "  default unless --delete-data is explicitly passed. Upgrade backups"
+    echo "  (<install dir>.backup.<date>) are always kept; the orphan scan lists them."
     echo "  --dry-run          Show what would be removed without removing anything"
     echo "  --force            Skip confirmation prompts"
     echo "  --help             Show this help message"
@@ -1132,7 +1133,7 @@ scan_for_orphans() {
     echo ""
     echo -e "${BOLD}=== Orphan Scan ===${NC}"
 
-    local remaining=0
+    local remaining=0 backups=0
     local patterns
 
     if [[ "$use_sudo" == "sudo" ]]; then
@@ -1142,6 +1143,7 @@ scan_for_orphans() {
             "/usr/local/lib/systemd/system/audiobook*"
             "/etc/audiobooks"
             "/opt/audiobooks"
+            "/opt/audiobooks.backup."*
             "/var/lib/audiobooks"
             "/var/log/audiobooks"
             "/etc/tmpfiles.d/audiobook*"
@@ -1155,6 +1157,7 @@ scan_for_orphans() {
             "$HOME/.config/systemd/user/audiobook*"
             "$HOME/.config/audiobooks"
             "$HOME/.local/lib/audiobooks"
+            "$HOME/.local/lib/audiobooks.backup."*
             "$HOME/.local/var/lib/audiobooks"
             "$HOME/.local/var/log/audiobooks"
         )
@@ -1165,6 +1168,7 @@ scan_for_orphans() {
             if [[ -e "$f" || -L "$f" ]]; then
                 echo -e "  ${YELLOW}Remaining:${NC} $f"
                 remaining=$((remaining + 1))
+                [[ "$f" == *.backup.* ]] && backups=$((backups + 1))
             fi
         done
     done
@@ -1174,6 +1178,14 @@ scan_for_orphans() {
     else
         echo ""
         log_warn "$remaining artifact(s) remaining — review and remove manually if needed"
+        # Upgrade backups (<install root>.backup.<stamp>) are copies of the
+        # application that upgrade.sh keeps for rollback; the uninstaller never
+        # deletes them, even with --delete-data (bd Audiobook-Manager-b0my.4).
+        if [[ "$backups" -gt 0 ]]; then
+            echo "  The .backup.<date> directories are upgrade backups kept for rollback;"
+            echo "  remove each one by hand once you no longer need it, e.g.:"
+            echo "    ${use_sudo:+sudo }rm -rf <path shown above>"
+        fi
     fi
 }
 

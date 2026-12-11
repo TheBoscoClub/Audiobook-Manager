@@ -161,6 +161,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The uninstaller lists the upgrade backups it leaves behind** — `<install dir>.backup.<date>` directories survive
+  every uninstall, `--delete-data` included, and the orphan scan reported *Clean* because it never looked for them; it
+  now lists each one and says how to remove it, and `--help` says they are kept (bd `Audiobook-Manager-b0my.4`)
 - **A fresh install enables its core services** — `install.sh` named `audiobook-api`, `-proxy`, `-redirect`,
   `-converter`, `-mover` and `-scheduler` without `.service`, so its enable step found no such unit file and skipped
   them silently; they ran only because `audiobook.target` pulled them in. The names are complete and the step
