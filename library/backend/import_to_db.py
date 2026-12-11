@@ -492,7 +492,10 @@ def import_audiobooks(conn):
     preserved_ids = dict(cursor.execute("SELECT file_path, id FROM audiobooks").fetchall())
     print(f"  Preserved ids for {len(preserved_ids)} audiobooks")
 
-    # Clear existing data
+    # Clear existing data. This connection keeps foreign_keys OFF on purpose:
+    # with it ON, clearing audiobooks would CASCADE away every subtitle,
+    # translation and streaming row that the preserved ids are about to
+    # reattach (bd Audiobook-Manager-3ymd; guarded by TestReimportKeepsIds).
     for table in _CLEAR_TABLES:
         # nosemgrep: python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query,python.lang.security.audit.formatted-sql-query.formatted-sql-query
         cursor.execute(

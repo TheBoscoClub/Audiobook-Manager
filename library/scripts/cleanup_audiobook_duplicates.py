@@ -118,6 +118,18 @@ def _print_duplicate_samples(duplicates):
         print(f"\n... and {len(duplicates) - 10} more")
 
 
+def _connect(db_path):
+    """Open the library database for a removal run.
+
+    foreign_keys is per connection and off by default: without it the
+    schema's ON DELETE CASCADE never fires and a deleted book leaves its
+    subtitle, translation and streaming rows behind (bd Audiobook-Manager-3ymd).
+    """
+    conn = sqlite3.connect(db_path)
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
 def _delete_audiobook_entry(cursor, audiobook_id):
     """Delete an audiobook and its related junction table rows."""
     for table in ("audiobook_topics", "audiobook_eras", "audiobook_genres"):
@@ -203,7 +215,7 @@ def cleanup_duplicates(dry_run=True, delete_files=False):
         print(f"Error: Database not found at {DB_PATH}")
         sys.exit(1)
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = _connect(DB_PATH)
 
     print("=" * 70)
     print("AUDIOBOOK FOLDER DUPLICATE CLEANUP")

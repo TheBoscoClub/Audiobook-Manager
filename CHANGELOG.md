@@ -161,6 +161,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The duplicate-removal scripts delete a book's dependent rows too** — `find_duplicates.py` and
+  `cleanup_audiobook_duplicates.py` opened the database with foreign keys off, so a removed book left its
+  subtitle, translation and streaming rows behind; both now open it with `PRAGMA foreign_keys=ON`, and the
+  schema's cascades run (bd `Audiobook-Manager-3ymd`)
 - **The uninstaller lists the upgrade backups it leaves behind** — `<install dir>.backup.<date>` directories survive
   every uninstall, `--delete-data` included, and the orphan scan reported *Clean* because it never looked for them; it
   now lists each one and says how to remove it, and `--help` says they are kept (bd `Audiobook-Manager-b0my.4`)

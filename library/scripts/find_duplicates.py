@@ -176,7 +176,7 @@ def generate_report(export_json: bool = False, export_path: str | None = None):
         print("Run the scanner and import first.")
         sys.exit(1)
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = _connect(DB_PATH)
     total_books, hashed_books, total_size = _get_library_stats(conn)
     _print_library_stats(total_books, hashed_books, total_size)
 
@@ -301,6 +301,18 @@ def _verify_safe_deletions(cursor, files_to_remove):
     return verified_safe, blocked
 
 
+def _connect(db_path):
+    """Open the library database for a removal run.
+
+    foreign_keys is per connection and off by default: without it the
+    schema's ON DELETE CASCADE never fires and a deleted book leaves its
+    subtitle, translation and streaming rows behind (bd Audiobook-Manager-3ymd).
+    """
+    conn = sqlite3.connect(db_path)
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
 def _delete_audiobook_entry(cursor, file_id):
     """Delete an audiobook and its related junction table rows."""
     for table in ("audiobook_topics", "audiobook_eras", "audiobook_genres"):
@@ -345,7 +357,7 @@ def remove_duplicates(dry_run: bool = True):
         print(f"Error: Database not found at {DB_PATH}")
         sys.exit(1)
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = _connect(DB_PATH)
     cursor = conn.cursor()
     duplicates = find_duplicates(conn)
 
