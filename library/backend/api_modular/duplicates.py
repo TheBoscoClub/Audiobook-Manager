@@ -376,9 +376,15 @@ def _perform_deletions(cursor, safe_to_delete: list[int]) -> tuple[list, list]:
 
 
 def _delete_library_file_with_db(
-    cursor, filepath: Path, filepath_str: str
+    cursor, filepath: Path, filepath_str: str, survivor: str | None = None
 ) -> tuple[list, list, list]:
-    """Delete a library file with its DB record. Returns (deleted, errors, not_found)."""
+    """Delete a library file with its DB record. Returns (deleted, errors, not_found).
+
+    A file that is already gone is reported as not found and its DB row is kept
+    (a moved book must not vanish from the library until a rescan). When the
+    identical ``survivor`` copy has no DB row of its own, the deleted file's row
+    is repointed to it rather than dropped, so the book stays listed.
+    """
     deleted_files: list[dict] = []
     errors: list[dict] = []
     skipped_not_found: list[str] = []
@@ -388,12 +394,19 @@ def _delete_library_file_with_db(
     )
     row = cursor.fetchone()
 
-    if row:
+    if row and not filepath.exists():
+        skipped_not_found.append(filepath_str)
+    elif row:
         audiobook_id = row["id"]
         title = row["title"]
         try:
             _delete_file_and_index(filepath)
-            _delete_audiobook_cascade(cursor, audiobook_id)
+            if survivor and not _row_exists_for_path(cursor, survivor):
+                cursor.execute(
+                    "UPDATE audiobooks SET file_path = ? WHERE id = ?", (survivor, audiobook_id)
+                )
+            else:
+                _delete_audiobook_cascade(cursor, audiobook_id)
             deleted_files.append({"path": filepath_str, "title": title, "id": audiobook_id})
         except Exception as e:
             # CodeQL: _sanitize_for_log removes control chars (log injection safe)
@@ -413,6 +426,12 @@ def _delete_library_file_with_db(
         skipped_not_found.append(filepath_str)
 
     return deleted_files, errors, skipped_not_found
+
+
+def _row_exists_for_path(cursor, path: str) -> bool:
+    """True when an audiobooks row already points at ``path``."""
+    cursor.execute("SELECT 1 FROM audiobooks WHERE file_path = ?", (path,))
+    return cursor.fetchone() is not None
 
 
 def _delete_source_file(filepath: Path, filepath_str: str) -> tuple[list, list, list]:
@@ -945,12 +964,15 @@ def delete_duplicates_by_path() -> FlaskResponse:
             skipped_unsafe.append(filepath_str)
             continue
 
-        if filepath.exists() and _surviving_copy(filepath, requested, index, allowed_bases) is None:
-            skipped_no_copy.append(filepath_str)
-            continue
+        survivor = None
+        if filepath.exists():
+            survivor = _surviving_copy(filepath, requested, index, allowed_bases)
+            if survivor is None:
+                skipped_no_copy.append(filepath_str)
+                continue
 
         if file_type == "library":
-            d, e, nf = _delete_library_file_with_db(cursor, filepath, filepath_str)
+            d, e, nf = _delete_library_file_with_db(cursor, filepath, filepath_str, survivor)
         else:
             d, e, nf = _delete_source_file(filepath, filepath_str)
 

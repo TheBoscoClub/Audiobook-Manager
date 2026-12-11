@@ -42,6 +42,7 @@ from .auth_shared import (
     _validate_webauthn_reg_input,
     _verify_webauthn_credential,
     get_auth_db,
+    session_client_info,
     set_session_cookie,
 )
 from .auth_shared import auth_bp as _shared_bp
@@ -405,11 +406,12 @@ def login_webauthn_complete():
 
     remember_me = data.get("remember_me", True)
     allow_multi = _user_allows_multi_session(user, db)
+    _ua, _ip = session_client_info()
     _, token = Session.create_for_user(
         db,
         user.ensured_id,
-        user_agent=request.headers.get("User-Agent"),
-        ip_address=request.remote_addr,
+        user_agent=_ua,
+        ip_address=_ip,
         remember_me=remember_me,
         allow_multi=allow_multi,
     )

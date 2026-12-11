@@ -310,17 +310,18 @@ def _print_user_details(user) -> None:
     print(f"  Last login: {_format_timestamp(user.last_login, 'Never')}")
 
 
-def _print_session_details(session) -> None:
-    """Print active session details, or 'No active session.'."""
+def _print_session_details(sessions) -> None:
+    """Print the user's sessions (most recent first), or 'No active session.'."""
     print()
-    if not session:
+    if not sessions:
         print("No active session.")
         return
-    print("Active session:")
-    print(f"  Created: {_format_timestamp(session.created_at)}")
-    print(f"  Last seen: {_format_timestamp(session.last_seen)}")
-    print(f"  User agent: {session.user_agent or 'Unknown'}")
-    print(f"  IP address: {session.ip_address or 'Unknown'}")
+    print(f"Sessions ({len(sessions)}, most recent first):")
+    for session in sessions:
+        print(f"  - Created: {_format_timestamp(session.created_at)}")
+        print(f"    Last seen: {_format_timestamp(session.last_seen)}")
+        print(f"    User agent: {session.user_agent or 'Unknown'}")
+        print(f"    IP address: {session.ip_address or 'Unknown'}")
 
 
 def cmd_info(args) -> int:
@@ -339,7 +340,7 @@ def cmd_info(args) -> int:
         assert user.id is not None  # persisted user always has id
 
         _print_user_details(user)
-        _print_session_details(session_repo.get_by_user_id(user.id))
+        _print_session_details(session_repo.list_by_user_id(user.id))
         return 0
 
     except Exception as e:

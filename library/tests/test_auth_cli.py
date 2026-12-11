@@ -649,14 +649,14 @@ class TestCmdInfo:
 
         session = _make_session()
         sess_repo = MagicMock()
-        sess_repo.get_by_user_id.return_value = session
+        sess_repo.list_by_user_id.return_value = [session]
         mock_sess_cls.return_value = sess_repo
 
         result = cmd_info(_make_args(username="testuser"))
         assert result == 0
         out = capsys.readouterr().out
         assert "testuser" in out
-        assert "Active session:" in out
+        assert "Sessions (1, most recent first):" in out
         assert "192.168.1.100" in out
 
     @patch("auth.cli.SessionRepository")
@@ -671,7 +671,7 @@ class TestCmdInfo:
         mock_user_cls.return_value = user_repo
 
         sess_repo = MagicMock()
-        sess_repo.get_by_user_id.return_value = None
+        sess_repo.list_by_user_id.return_value = []
         mock_sess_cls.return_value = sess_repo
 
         result = cmd_info(_make_args(username="testuser"))
@@ -842,3 +842,30 @@ class TestMain:
         with patch("sys.argv", ["audiobook-user", "--dev", "revoke", "alice"]):
             result = main()
         assert result == 0
+
+
+class TestInfoShowsAllSessions:
+    """audiobook-user info lists every session, newest first (bd Audiobook-Manager-6mhy)."""
+
+    @patch("auth.cli.SessionRepository")
+    @patch("auth.cli.UserRepository")
+    @patch("auth.cli.get_db")
+    def test_info_lists_all_sessions_in_repo_order(
+        self, mock_get_db, mock_user_cls, mock_sess_cls, capsys
+    ):
+        mock_get_db.return_value = MagicMock()
+        user_repo = MagicMock()
+        user_repo.get_by_username.return_value = _make_user()
+        mock_user_cls.return_value = user_repo
+        first = _make_session()
+        first.ip_address = "203.0.113.1"
+        second = _make_session()
+        second.ip_address = "203.0.113.2"
+        sess_repo = MagicMock()
+        sess_repo.list_by_user_id.return_value = [first, second]
+        mock_sess_cls.return_value = sess_repo
+
+        assert cmd_info(_make_args(username="testuser")) == 0
+        out = capsys.readouterr().out
+        assert "Sessions (2, most recent first):" in out
+        assert out.index("203.0.113.1") < out.index("203.0.113.2")
