@@ -185,7 +185,9 @@ One rented node serves both jobs: vLLM (Qwen3-8B by default) for translation and
    scripts/gpu-node.sh status          # state, $/hr, uptime, ports
    ```
 
-   Optional overrides: `GPU_NODE_GPU` (default `H100 SXM`), `GPU_NODE_MAX_PRICE`, `GPU_NODE_MODEL` (default `Qwen/Qwen3-8B`), `GPU_NODE_DISK_GB` (default `80`), `GPU_NODE_LABEL` (default `abm-translate`). Billing runs from create to destroy; a stopped instance still bills for storage.
+   Offer selection: `GPU_NODE_GPU` is a comma-separated preference list (default `A100 SXM4,A100 PCIE,L40S,RTX 6000Ada,H100 SXM`); `up` and `search` try the names in order and take the first one with an offer inside the price ceiling. `GPU_NODE_MIN_INET_DOWN` (default `2000`, Mbit/s; `0` disables) drops offers whose host downloads too slowly to finish loading the image and model within the up-wait (a 458 Mbit/s node once sat in `loading` for the full wait and was paid for and destroyed unused). Keep at least 24 GB of GPU memory (Qwen3-8B plus whisper large-v3); 40 to 80 GB is preferred. `search --min-down MBIT` overrides the floor for one search.
+
+   Other optional overrides: `GPU_NODE_MAX_PRICE`, `GPU_NODE_MODEL` (default `Qwen/Qwen3-8B`), `GPU_NODE_DISK_GB` (default `80`), `GPU_NODE_LABEL` (default `abm-translate`). Billing runs from create to destroy; a stopped instance still bills for storage.
 
 3. **Start the spend guard immediately after `up`**, in a second terminal. It cannot be started first: it exits as soon as no `abm-translate` instance exists (`no '<label>' instances — guard exiting`). `--cap` is required; `--floor` and `--max-idle` are optional:
 
@@ -307,9 +309,9 @@ The reaper runs on this host, so it cannot act while the host is down: power los
 
 The node's `/workspace/dead-man.log` records which step worked.
 
-**Price limit.** With the host down only that timer ends a node, so an orphan can cost up to its hourly price × lifetime. The drain therefore caps the price: by default `GPU_NODE_MAX_PRICE` = the run's cap ÷ lifetime in hours (1.73 dollars per hour for a 10-dollar cap at the default lifetime), and offers above it are not rented. An instance that turns out to bill above it is refused and destroyed. If you set `GPU_NODE_MAX_PRICE` higher yourself, the node's lifetime shrinks to cap ÷ price and the batch's time limit shrinks with it, so price × lifetime still fits the cap; if too little batch time would be left (under 10 minutes), the run is refused.
+**Price limit.** With the host down only that timer ends a node, so an orphan can cost up to its hourly price × lifetime. The drain therefore caps the price: by default `GPU_NODE_MAX_PRICE` = the run's cap ÷ lifetime in hours (4.32 dollars per hour for the default 25-dollar cap at the default lifetime; 1.73 dollars per hour for a 10-dollar cap), and offers above it are not rented. An instance that turns out to bill above it is refused and destroyed. If you set `GPU_NODE_MAX_PRICE` higher yourself, the node's lifetime shrinks to cap ÷ price and the batch's time limit shrinks with it, so price × lifetime still fits the cap; if too little batch time would be left (under 10 minutes), the run is refused.
 
-The verified H100 SXM rate measured in 2026-09 was about 1.74 dollars per hour, just above the 1.73 default for a 10-dollar cap. Either raise `AUDIOBOOKS_DRAIN_BUDGET_USD` (11 dollars allows about 1.90 dollars per hour) or set `GPU_NODE_MAX_PRICE` (at 1.80 dollars per hour the batch limit drops from 4 hours to about 3 hours 47 minutes).
+The verified H100 SXM rate measured in 2026-09 was about 1.74 dollars per hour; the 25-dollar default cap (price ceiling about 4.32 dollars per hour) clears it, and clears the A100 and L40S offers seen in 2026-10 (0.54 to 1.00 dollars per hour). With a lower cap, raise `AUDIOBOOKS_DRAIN_BUDGET_USD` or set `GPU_NODE_MAX_PRICE` (at 1.80 dollars per hour the batch limit drops from 4 hours to about 3 hours 47 minutes).
 
 When a run's node disappears without the drain recording its spend (the host was down, or the reaper destroyed it), the next reaper or drain run charges that run its full reservation, never less.
 
@@ -325,7 +327,7 @@ Cloned VMs can share a hostname. Give each VM an explicit, distinct `AUDIOBOOKS_
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `AUDIOBOOKS_DRAIN_BUDGET_USD` | `10` | Spend cap per run, in dollars, enforced by the guard |
+| `AUDIOBOOKS_DRAIN_BUDGET_USD` | `25` | Spend cap per run, in dollars, enforced by the guard |
 | `AUDIOBOOKS_DRAIN_MONTHLY_BUDGET_USD` | `100` | Spend ceiling per calendar month (local time), in dollars |
 | `AUDIOBOOKS_DRAIN_MIN_RUN_USD` | `1` | Do not rent when less than this many dollars is left this month |
 | `AUDIOBOOKS_DRAIN_MAX_MINUTES` | `240` | Wall-clock limit for the GPU subtitle batch, in minutes |
@@ -336,7 +338,7 @@ Cloned VMs can share a hostname. Give each VM an explicit, distinct `AUDIOBOOKS_
 | `AUDIOBOOKS_DRAIN_MAX_SUSPECT` | `3` | Consecutive runs that lose the node with the same book in flight before it is quarantined as suspect |
 | `AUDIOBOOKS_DRAIN_REAPER_MARGIN_MINUTES` | `30` | Slack past the drain's longest legitimate run, in minutes — used by the reaper and the on-node dead-man switch; at least 10 |
 | `AUDIOBOOKS_DRAIN_LEDGER` | under `AUDIOBOOKS_VAR_DIR` | The append-only spend ledger |
-| `GPU_NODE_SSH_KEY`, `GPU_NODE_MAX_PRICE`, `GPU_NODE_GPU`, `GPU_NODE_PIP_TIMEOUT` | (see `gpu-node.sh`) | Offer selection, the SSH identity the `audiobooks` user connects with, and the limit on how long `up` waits for the node's `pip install` |
+| `GPU_NODE_SSH_KEY`, `GPU_NODE_MAX_PRICE`, `GPU_NODE_GPU`, `GPU_NODE_MIN_INET_DOWN`, `GPU_NODE_PIP_TIMEOUT` | (see `gpu-node.sh`) | Offer selection, the SSH identity the `audiobooks` user connects with, and the limit on how long `up` waits for the node's `pip install` |
 
 At about 1.74 dollars per hour for a verified H100 SXM (measured 2026-09), the 10-dollar per-run default covers roughly 5 hours 45 minutes of node time. That is more than the 4-hour batch limit plus bootstrap. The 100-dollar month is about ten full-length runs.
 

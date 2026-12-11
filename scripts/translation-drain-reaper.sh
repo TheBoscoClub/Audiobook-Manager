@@ -38,7 +38,9 @@
 # Exit codes: 0 nothing to do; 2 it destroyed something (a firing is always an
 # incident — the unit shows failed so cachyos-sentinel alerts); 1 error,
 # including any teardown it could not verify, a ledger it could not read, and
-# a missing key on a host where the drain is configured.
+# a missing key on a host where the drain is configured. A host with no key and
+# no drain (no enabled drain timer, no ledger or live marker) is "not
+# configured": it logs that and exits 0, so the unit never fails there.
 #
 # Credential: VAST_API_KEY, VAST_API_KEY_FILE, or the key derive-service-secret
 # wrote into this unit's RuntimeDirectory.
@@ -70,7 +72,7 @@ source "$CONFIG_LIB"
 
 API_BASE="${VAST_API_BASE:-https://console.vast.ai/api/v0}"
 LABEL="${AUDIOBOOKS_DRAIN_LABEL:-}"
-BUDGET="${AUDIOBOOKS_DRAIN_BUDGET_USD:-10}"
+BUDGET="${AUDIOBOOKS_DRAIN_BUDGET_USD:-25}"
 MONTHLY="${AUDIOBOOKS_DRAIN_MONTHLY_BUDGET_USD:-100}"
 MAX_MINUTES="${AUDIOBOOKS_DRAIN_MAX_MINUTES:-240}"
 BOOTSTRAP_TIMEOUT="${AUDIOBOOKS_DRAIN_BOOTSTRAP_TIMEOUT:-1800}"
@@ -110,7 +112,10 @@ drain_configured() {
     [[ -e "$LEDGER" || -e "$LIVE_FILE" ]]
 }
 if [[ -z "${VAST_API_KEY:-}" ]]; then
-    if [[ -z "${VAST_API_KEY_FILE:-}" ]]; then
+    # No credential = no pointer, or a pointer whose file was never written (the
+    # derive-secrets drop-in tolerates a store without VAST_API_KEY; bd xjr). A
+    # file that EXISTS but is unreadable or empty is a misconfiguration, below.
+    if [[ -z "${VAST_API_KEY_FILE:-}" || ! -e "$VAST_API_KEY_FILE" ]]; then
         if drain_configured; then
             die "no Vast.ai credential, but the drain is configured on this host — the reaper is NOT protecting it"
         fi

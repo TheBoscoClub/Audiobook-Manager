@@ -123,6 +123,9 @@ class Reap:
             "AUDIOBOOKS_DRAIN_LABEL": L,
             "AUDIOBOOKS_DRAIN_REAPER_HEARTBEAT": str(self.heartbeat),
             "STUB_LOCK": str(self.lock),
+            # Pinned: these tests' accrual figures assume a $10 cap, not the
+            # shipped default (test_shipped_per_run_cap_default_is_25).
+            "AUDIOBOOKS_DRAIN_BUDGET_USD": "10",
         }
         env.update(extra)
         return env
@@ -336,6 +339,55 @@ def test_no_key_with_a_ledger_is_an_error(reap: Reap):
     env.pop("VAST_API_KEY_FILE")
     p = subprocess.run(["bash", str(REAPER)], env=env, capture_output=True, text=True, timeout=30)
     assert p.returncode == 1, _out(p)
+
+
+def _missing_pointer_run(reap: Reap, **extra: str) -> subprocess.CompletedProcess:
+    """The derive-secrets drop-in set VAST_API_KEY_FILE, but the derived file
+    was never written (the host's store has no Vast key)."""
+    env = reap.env(**extra)
+    env["VAST_API_KEY_FILE"] = str(reap.tmp / "runtime" / "vast-api-key")  # does not exist
+    return subprocess.run(
+        ["bash", str(REAPER)], env=env, capture_output=True, text=True, timeout=30
+    )
+
+
+def test_pointer_to_a_missing_key_file_on_a_host_without_the_drain_exits_clean(reap: Reap):
+    """bd xjr: no key in the store and no drain in use is 'not configured'."""
+    p = _missing_pointer_run(reap)
+    assert p.returncode == 0, _out(p)
+    assert "no Vast.ai credential and no drain configured" in p.stdout
+    assert not reap.log.exists(), "no API call without a credential"
+    assert not reap.heartbeat.exists(), "an unkeyed run must not vouch for the reaper"
+
+
+def test_pointer_to_a_missing_key_file_on_a_drain_host_still_fails_closed(reap: Reap):
+    p = _missing_pointer_run(reap, STUB_DRAIN_ENABLED="1")
+    assert p.returncode == 1, _out(p)
+    assert "NOT protecting it" in p.stdout
+    reap.seed_ledger(1.0)
+    p = _missing_pointer_run(reap)
+    assert p.returncode == 1, _out(p)
+
+
+def test_an_existing_but_empty_key_file_is_still_an_error(reap: Reap):
+    empty = reap.tmp / "empty-key"
+    empty.write_text("\n")
+    env = reap.env(VAST_API_KEY_FILE=str(empty))
+    p = subprocess.run(["bash", str(REAPER)], env=env, capture_output=True, text=True, timeout=30)
+    assert p.returncode == 1, _out(p)
+    assert "is empty" in p.stdout
+
+
+def test_derive_dropin_tolerates_a_missing_store_key():
+    """The fail-closed decision moves into the reaper (it knows whether the
+    drain is configured); the drop-in must not fail the unit first."""
+    text = (
+        REPO / "systemd" / "audiobook-translation-reaper-derive-secrets.conf.example"
+    ).read_text()
+    pre = [ln for ln in text.splitlines() if ln.startswith("ExecStartPre=")]
+    assert len(pre) == 1 and pre[0].startswith("ExecStartPre=-+/usr/bin/derive-service-secret "), (
+        pre
+    )
 
 
 def test_blanked_pointer_uses_runtime_directory(reap: Reap):

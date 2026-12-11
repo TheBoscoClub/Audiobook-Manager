@@ -44,6 +44,8 @@ def test_probe_stt_warmth_no_provider():
         for key in (
             "AUDIOBOOKS_RUNPOD_API_KEY",
             "AUDIOBOOKS_RUNPOD_STREAMING_WHISPER_ENDPOINT",
+            "AUDIOBOOKS_WHISPER_GPU_HOST",
+            "AUDIOBOOKS_WHISPER_GPU_URL",
         ):
             os.environ.pop(key, None)
         cold, ready, providers = st._probe_stt_warmth()

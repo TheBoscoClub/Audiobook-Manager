@@ -10,10 +10,16 @@ which transforms the result into the
 ``{"providers": {...}, "any_healthy": ..., "stub": False}`` shape used
 by operator-facing health logging).
 
-The recognized provider family today is RunPod serverless on
-``api.runpod.ai`` — it exposes ``GET /v2/<endpoint>/health`` returning
-``{"workers": {"ready": N, "running": M, ...}}``. Adding a future
-provider family is a one-line addition to ``_PROVIDERS``.
+Two provider families are recognized:
+
+* the live path, a rented GPU node's whisper-gpu service reached at
+  ``AUDIOBOOKS_WHISPER_GPU_URL`` (or ``..._HOST`` / ``..._PORT``, typically
+  the ``127.0.0.1:8765`` tunnel) — its ``GET /health`` answering
+  ``{"status": "ok"}`` counts as one ready worker (``local-gpu-whisper``);
+* RunPod serverless on ``api.runpod.ai`` (legacy, account decommissioned) —
+  ``GET /v2/<endpoint>/health`` returning
+  ``{"workers": {"ready": N, "running": M, ...}}``. Adding another RunPod-shaped
+  provider is a one-line addition to ``_PROVIDERS``.
 
 This module is provider-agnostic at the call-site level — callers that
 inspect ``any_healthy`` work identically regardless of which provider
@@ -50,6 +56,40 @@ _PROVIDERS: tuple[tuple[str, str, str, str], ...] = (
 )
 
 PROBE_TIMEOUT_SEC = 3
+
+LOCAL_GPU_PROVIDER_NAME = "local-gpu-whisper"
+
+
+def _probe_local_gpu() -> dict | None:
+    """Probe the live whisper-gpu endpoint (the tunnel to the rented node).
+
+    ``None`` when neither ``AUDIOBOOKS_WHISPER_GPU_URL`` nor
+    ``AUDIOBOOKS_WHISPER_GPU_HOST`` is set. Otherwise an entry with
+    ``ready`` 1 when the service's ``/health`` reports ok, else 0 (an
+    unreachable, unhealthy or misconfigured endpoint is cold, never raised).
+    Env is read per call so a changed tunnel/URL is seen without a restart.
+    """
+    url = os.environ.get("AUDIOBOOKS_WHISPER_GPU_URL", "").strip()
+    host = os.environ.get("AUDIOBOOKS_WHISPER_GPU_HOST", "").strip()
+    if not url and not host:
+        return None
+    # Imported here: the STT module pulls requests and the secret resolver,
+    # which a RunPod-only probe never needs.
+    from .stt.local_gpu_whisper import LocalGPUWhisperSTT, redact_endpoint
+
+    entry: dict = {
+        "name": LOCAL_GPU_PROVIDER_NAME,
+        "ready": 0,
+        "endpoint_id": redact_endpoint(url or host),
+    }
+    try:
+        port = int(os.environ.get("AUDIOBOOKS_WHISPER_GPU_PORT", "8765"))
+        stt = LocalGPUWhisperSTT(host, port, base_url=url)
+        entry["endpoint_id"] = stt.endpoint
+        entry["ready"] = 1 if stt.is_available() else 0
+    except (ValueError, OSError) as e:  # bad URL/port, json decode, socket errors
+        logger.debug("%s warmth probe failed: %s", LOCAL_GPU_PROVIDER_NAME, type(e).__name__)
+    return entry
 
 
 def _probe_one_provider(name: str, api_key: str, endpoint: str, base_url: str) -> dict | None:
@@ -106,5 +146,8 @@ def probe_all_streaming_providers() -> dict:
         )
         if entry is not None:
             providers.append(entry)
+    local = _probe_local_gpu()
+    if local is not None:
+        providers.append(local)
     any_healthy = any(p["ready"] > 0 for p in providers)
     return {"providers": providers, "any_healthy": any_healthy}

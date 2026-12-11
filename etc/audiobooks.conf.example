@@ -376,7 +376,7 @@ AUDIOBOOKS_PARALLEL_JOBS = "8"
 # docs/MULTI-LANGUAGE-SETUP.md "Scheduled drain"). Each run that finds
 # pending translation_queue rows rents a Vast.ai GPU node, runs
 # batch-translate.py over the queue and destroys the node.
-# AUDIOBOOKS_DRAIN_BUDGET_USD="10"             # hard spend cap per run (dollars)
+# AUDIOBOOKS_DRAIN_BUDGET_USD="25"             # hard spend cap per run (dollars)
 # AUDIOBOOKS_DRAIN_MONTHLY_BUDGET_USD="100"    # ceiling per calendar month (local time)
 # AUDIOBOOKS_DRAIN_MIN_RUN_USD="1"             # do not rent with less than this left this month
 # AUDIOBOOKS_DRAIN_MAX_MINUTES="240"           # wall-clock limit, GPU subtitle batch
@@ -389,6 +389,8 @@ AUDIOBOOKS_PARALLEL_JOBS = "8"
 # AUDIOBOOKS_DRAIN_LEDGER=""                   # spend ledger (default under AUDIOBOOKS_VAR_DIR)
 # GPU_NODE_SSH_KEY=""                        # ssh identity registered at console.vast.ai -> Keys
 # GPU_NODE_MAX_PRICE="2.50"                  # max dollars/hr for the offer
+# GPU_NODE_GPU="A100 SXM4,A100 PCIE,L40S,RTX 6000Ada,H100 SXM"  # preference list, tried in order (>= 24 GB VRAM)
+# GPU_NODE_MIN_INET_DOWN="2000"              # minimum offer download Mbit/s (0 = no floor)
 # VAST_API_KEY_FILE=""                       # only without derive-service-secret (0600, audiobooks-owned)
 
 # =============================================================================
