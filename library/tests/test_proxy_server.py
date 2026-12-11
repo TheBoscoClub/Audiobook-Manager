@@ -272,7 +272,9 @@ class TestGetRouting:
     def test_root_serves_shell_html(self):
         recorder, body = _call_app(path="/")
         assert recorder.code == 200
-        assert recorder.header("Content-Type").startswith("text/html")
+        content_type = recorder.header("Content-Type")
+        assert content_type is not None
+        assert content_type.startswith("text/html")
         assert body == (WEB_V2_DIR / "shell.html").read_bytes()
 
     def test_root_with_query_serves_shell_html(self):
@@ -368,10 +370,16 @@ class TestDoOptions:
         # value, so we assert against the imported module's value rather than
         # a hardcoded literal.
         assert recorder.header("Access-Control-Allow-Origin") == proxy_server.CORS_ORIGIN
-        assert "GET" in recorder.header("Access-Control-Allow-Methods")
-        assert "POST" in recorder.header("Access-Control-Allow-Methods")
-        assert "Content-Type" in recorder.header("Access-Control-Allow-Headers")
-        assert "Content-Range" in recorder.header("Access-Control-Expose-Headers")
+        allow_methods = recorder.header("Access-Control-Allow-Methods")
+        allow_headers = recorder.header("Access-Control-Allow-Headers")
+        expose_headers = recorder.header("Access-Control-Expose-Headers")
+        assert allow_methods is not None
+        assert allow_headers is not None
+        assert expose_headers is not None
+        assert "GET" in allow_methods
+        assert "POST" in allow_methods
+        assert "Content-Type" in allow_headers
+        assert "Content-Range" in expose_headers
 
     def test_wildcard_echoes_safe_origin(self):
         if proxy_server.CORS_ORIGIN != "*":

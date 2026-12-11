@@ -12,6 +12,7 @@ record NO call. The same request as a signed-in user must reach the sink.
 from __future__ import annotations
 
 import sqlite3
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -101,7 +102,7 @@ TRIGGER_ROUTES = [
 ]
 
 
-def _rv(url):
+def _rv(url) -> dict[str, Any]:
     """Sampler activate serialises the sink's return value as an int."""
     return {"return_value": 0} if url.endswith("sampler/activate") else {}
 

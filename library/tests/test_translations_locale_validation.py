@@ -71,7 +71,9 @@ class TestValidator:
 
     def test_error_response_shape(self, flask_app):
         with flask_app.app_context():
-            resp, status = locale_error_response("bad;locale")
+            error = locale_error_response("bad;locale")
+            assert error is not None
+            resp, status = error
             assert status == 400
             assert resp.get_json() == {"error": "Invalid locale"}
             assert locale_error_response("zh-Hans") is None

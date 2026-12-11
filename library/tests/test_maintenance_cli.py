@@ -34,7 +34,9 @@ class _DoorServer(HTTPServer):
 class _Door(BaseHTTPRequestHandler):
     """Stand-in for the API's local door; answers what the test queued."""
 
-    server: _DoorServer
+    # Narrowing the inherited `server` attribute to the test's own server class is
+    # the stdlib-sanctioned way to reach per-server state from a handler.
+    server: _DoorServer  # pyright: ignore[reportIncompatibleVariableOverride]
 
     def _answer(self):
         self.server.seen.append(

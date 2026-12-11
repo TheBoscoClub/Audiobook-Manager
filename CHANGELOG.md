@@ -203,6 +203,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Podcast series typed as shows are no longer downloaded** — Audible types some series `Show`, delivered as
   `Periodical`; the podcast filter tested only `Podcast`, so they passed and sat in the retry state (bd
   `Audiobook-Manager-b0my.8`)
+- **Translation-drain SIGTERM tests no longer depend on pipe EOF** — they waited for every process holding the drain's
+  stdout pipe, not for the drain itself, which timed out once on CI; they now wait on the drain and report the stub
+  call log on a timeout (bd `Audiobook-Manager-goa`)
+- **`pyright library` reports no errors** — typed `Optional` handling in tests, `__doc__` and the `config.py` path-key
+  loop, with no behaviour change (bd `Audiobook-Manager-n2w`)
 
 - **The duplicate finder finishes when a list passes 30 names** — `| head -30` under `pipefail` killed the run with
   SIGPIPE (exit 141) once more than 30 duplicates or same-title files were listed: the dry run failed and `--remove`

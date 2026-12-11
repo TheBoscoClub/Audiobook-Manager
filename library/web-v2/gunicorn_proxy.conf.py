@@ -41,7 +41,8 @@ from pathlib import Path
 # claim, and an empty field-value is well-formed.
 import gunicorn.http.wsgi  # noqa: E402
 
-gunicorn.http.wsgi.SERVER = ""
+# gunicorn.http.wsgi.SERVER exists at runtime (read per response); its type stubs omit it
+gunicorn.http.wsgi.SERVER = ""  # pyright: ignore[reportAttributeAccessIssue]
 
 # Make proxy_server (and the shared config module) importable regardless of
 # the caller's working directory.

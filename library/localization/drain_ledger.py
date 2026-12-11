@@ -178,7 +178,9 @@ def budget(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="drain_ledger", description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(
+        prog="drain_ledger", description=(__doc__ or "drain_ledger").splitlines()[0]
+    )
     parser.add_argument("--ledger", required=True, type=Path)
     sub = parser.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("budget")

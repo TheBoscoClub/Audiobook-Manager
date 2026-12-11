@@ -266,6 +266,7 @@ _builtin_defaults.update(
 # straight from os.environ rather than through get_config(), so write the
 # expanded value back: every reader, in this process and in children, then sees
 # a real path. Only values that were literal-with-reference are touched.
+_k = _raw = None  # bound before the loop so `del` below is safe for an empty _PATH_KEYS
 for _k in sorted(_PATH_KEYS):
     _raw = os.environ.get(_k)
     if _raw is not None and _REF_RE.search(_raw):

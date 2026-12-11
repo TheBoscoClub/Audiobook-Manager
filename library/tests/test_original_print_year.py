@@ -81,6 +81,7 @@ def _insert(db, title, author=None, isbn=None, published=None, original=None, re
     conn.commit()
     row_id = cur.lastrowid
     conn.close()
+    assert row_id is not None  # an INSERT always sets lastrowid
     return row_id
 
 
