@@ -208,7 +208,9 @@ class ReverseProxyApp:
     # backend's localhost_only / admin_or_localhost decorators authorize on
     # the forwarded client address, so a forwardable X-Forwarded-For is a
     # direct privilege-escalation primitive.
-    _CLIENT_HEADERS = ("Content-Type", "Range", "Accept", "Cookie")
+    # User-Agent is informational only (sessions list it so devices can be told
+    # apart); it never gates anything.
+    _CLIENT_HEADERS = ("Content-Type", "Range", "Accept", "Cookie", "User-Agent")
 
     # Never copied from the client into a WebSocket upgrade request; the
     # tunnel writes its own (see _build_ws_upgrade_request).

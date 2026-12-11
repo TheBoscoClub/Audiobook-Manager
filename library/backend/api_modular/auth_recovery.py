@@ -39,6 +39,7 @@ from .auth_shared import (
     get_auth_db,
     login_required,
     require_current_user,
+    session_client_info,
     set_session_cookie,
 )
 from .rate_limit import auth_rate_limited
@@ -448,8 +449,7 @@ def verify_magic_link():
     first_login = is_activation and user.last_login is None
 
     # Create a persistent session (magic link users get persistent by default)
-    user_agent = request.headers.get("User-Agent", "")
-    ip_address = request.remote_addr or ""
+    user_agent, ip_address = session_client_info()
 
     remember_me = data.get("remember_me", True)
     allow_multi = _user_allows_multi_session(user, db)

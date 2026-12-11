@@ -122,6 +122,7 @@ from .auth_shared import (  # noqa: F401  (re-export)
     require_current_session,
     require_current_user,
     require_current_user_id,
+    session_client_info,
     set_session_cookie,
     work_allowed,
 )
@@ -241,11 +242,12 @@ def login():
 
     # Create session (invalidates any existing session)
     allow_multi = _user_allows_multi_session(user, db)
+    _ua, _ip = session_client_info()
     _, token = Session.create_for_user(
         db,
         user.ensured_id,
-        user_agent=request.headers.get("User-Agent"),
-        ip_address=request.remote_addr,
+        user_agent=_ua,
+        ip_address=_ip,
         remember_me=remember_me,
         allow_multi=allow_multi,
     )

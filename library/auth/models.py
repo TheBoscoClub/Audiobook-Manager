@@ -598,12 +598,20 @@ class SessionRepository:
             row = cursor.fetchone()
             return Session.from_row(row) if row else None
 
-    def get_by_user_id(self, user_id: int) -> Optional[Session]:
-        """Get active session for user (if any)."""
+    def list_by_user_id(self, user_id: int) -> list[Session]:
+        """All sessions for a user, most recently seen first (ties: newest id)."""
         with self.db.connection() as conn:
-            cursor = conn.execute("SELECT * FROM sessions WHERE user_id = ?", (user_id,))
-            row = cursor.fetchone()
-            return Session.from_row(row) if row else None
+            cursor = conn.execute(
+                "SELECT * FROM sessions WHERE user_id = ?"
+                " ORDER BY datetime(last_seen) DESC, id DESC",
+                (user_id,),
+            )
+            return [Session.from_row(row) for row in cursor.fetchall()]
+
+    def get_by_user_id(self, user_id: int) -> Optional[Session]:
+        """Get the user's most recently seen session (if any)."""
+        sessions = self.list_by_user_id(user_id)
+        return sessions[0] if sessions else None
 
     def invalidate_user_sessions(self, user_id: int) -> int:
         """Invalidate all sessions for a user. Returns count of deleted sessions."""

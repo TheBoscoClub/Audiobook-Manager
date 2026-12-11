@@ -179,6 +179,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tmp_chapter_file` under `nounset`; and `set -e errexit` / `set +e errexit` are now `set -o errexit` /
   `set +o errexit`, so they no longer overwrite the function's positional parameters with the word `errexit` (bd
   `Audiobook-Manager-q8e`)
+- **`audiobook-user info` lists every session, newest first** — it printed whichever session the database returned
+  first (a months-old one for a user with several); sessions now also record the browser's address and user agent
+  instead of the proxy's (`127.0.0.1` / `Python-urllib`): the proxy forwards `User-Agent`, and the address comes
+  from the proxy-authored `X-Real-IP`, honoured only for a loopback peer, so a forged header from any other client
+  changes nothing (bd `Audiobook-Manager-6mhy`)
+- **Duplicate delete keeps the book listed** — a library path whose file is already gone no longer drops its database
+  row, and when the identical surviving copy has no row the deleted copy's row is repointed to it; the checksum-index
+  appenders in `move-staged-audiobooks` and `download-new-audiobooks` skip an unreadable file instead of indexing it
+  under the empty-input MD5 (bd `Audiobook-Manager-8wne`)
 
 - **Podcast series typed as shows are no longer downloaded** — Audible types some series `Show`, delivered as
   `Periodical`; the podcast filter tested only `Podcast`, so they passed and sat in the retry state (bd

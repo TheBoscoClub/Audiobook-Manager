@@ -679,6 +679,23 @@ def effective_client_address() -> str:
     return remote_addr
 
 
+SESSION_USER_AGENT_MAX = 512
+
+
+def session_client_info() -> tuple[Optional[str], Optional[str]]:
+    """(user_agent, ip_address) to record on a new session.
+
+    The address is ``effective_client_address()``: the proxy-authored
+    ``X-Real-IP`` is honoured only when the peer is loopback (our own proxy),
+    so a spoofed forwarding header from any other client changes nothing. The
+    user agent is informational and length-capped.
+    """
+    user_agent = request.headers.get("User-Agent")
+    if user_agent:
+        user_agent = user_agent[:SESSION_USER_AGENT_MAX]
+    return user_agent, effective_client_address() or None
+
+
 def _client_is_localhost() -> bool:
     """True when the effective client address is the local machine."""
     return is_loopback_address(effective_client_address())

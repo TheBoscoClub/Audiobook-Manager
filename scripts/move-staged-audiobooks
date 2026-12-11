@@ -57,7 +57,17 @@ generate_library_checksum() {
     mkdir -p "$index_dir"
 
     # Generate MD5 checksum of first 1MB (fast duplicate detection)
-    local checksum=$(head -c 1048576 "$filepath" 2>/dev/null | md5sum | cut -d' ' -f1)
+    # pipefail inside the substitution: an unreadable file fails the pipeline
+    # instead of hashing empty input (which would index it under the empty-input
+    # MD5 and show every such file as a false duplicate group)
+    local checksum
+    if ! checksum=$(
+        set -o pipefail
+        head -c 1048576 "$filepath" 2>/dev/null | md5sum | cut -d' ' -f1
+    ); then
+        log "WARNING: cannot read $(basename "$filepath"); not indexed"
+        return 0
+    fi
     if [ -n "$checksum" ]; then
         # Update index atomically (thread-safe with flock)
         # Remove any existing entry for this filepath before adding new one

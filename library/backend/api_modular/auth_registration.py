@@ -38,6 +38,7 @@ from .auth_shared import (
     _verify_webauthn_credential,
     auth_bp,
     get_auth_db,
+    session_client_info,
     set_session_cookie,
 )
 
@@ -752,11 +753,12 @@ def _claim_webauthn_reset(
 
     backup_codes = _auth_mod().BackupCodeRepository(db).create_codes_for_user(existing_user.id)
     allow_multi = _user_allows_multi_session(existing_user, db)
+    _ua, _ip = session_client_info()
     _, token = Session.create_for_user(
         db,
         existing_user.id,
-        user_agent=request.headers.get("User-Agent"),
-        ip_address=request.remote_addr,
+        user_agent=_ua,
+        ip_address=_ip,
         allow_multi=allow_multi,
     )
     existing_user.update_last_login(db)
@@ -793,11 +795,12 @@ def _claim_webauthn_new_user(
     _auth_mod().AccessRequestRepository(db).mark_credentials_claimed(obj.id)
 
     allow_multi = _user_allows_multi_session(new_user, db)
+    _ua, _ip = session_client_info()
     _, token = Session.create_for_user(
         db,
         new_user.ensured_id,
-        user_agent=request.headers.get("User-Agent"),
-        ip_address=request.remote_addr,
+        user_agent=_ua,
+        ip_address=_ip,
         allow_multi=allow_multi,
     )
     new_user.update_last_login(db)
