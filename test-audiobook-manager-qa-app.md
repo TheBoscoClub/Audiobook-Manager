@@ -555,27 +555,16 @@ if [[ -z "${AUDIOBOOKS_QA_USER:-}" ]]; then
 elif [[ ! -f "$TOTP_SECRET_FILE" ]]; then
     echo "WARN: TOTP secret file not found at $TOTP_SECRET_FILE — skipping auth test"
     AUTH_FLOW="SKIP (no TOTP secret)"
+elif ! TOTP_CODE=$(QA_TOTP_SECRET_FILE="$TOTP_SECRET_FILE" python3 .claude/diagnostics/qa_totp_code.py) || [[ -z "$TOTP_CODE" ]]; then
+    # qa_totp_code.py picks only the QA block of the multi-environment file and keeps the
+    # secret inside its own process: nothing secret is ever on a command line.
+    echo "WARN: no QA TOTP block for $AUDIOBOOKS_QA_USER in $TOTP_SECRET_FILE — skipping auth test"
+    AUTH_FLOW="SKIP (no QA TOTP block)"
 else
-    TOTP_SECRET=$(cat "$TOTP_SECRET_FILE" | tr -d '[:space:]')
-
-    # Generate current TOTP code using Python
-    TOTP_CODE=$(python3 -c "
-import hmac, struct, time, hashlib, base64
-secret = base64.b32decode('$TOTP_SECRET', casefold=True)
-counter = int(time.time()) // 30
-msg = struct.pack('>Q', counter)
-h = hmac.new(secret, msg, hashlib.sha1).digest()
-offset = h[-1] & 0x0F
-code = (struct.unpack('>I', h[offset:offset+4])[0] & 0x7FFFFFFF) % 1000000
-print(f'{code:06d}')
-")
-    echo "Generated TOTP code: $TOTP_CODE"
-
     # Login
     LOGIN_RESP=$(curl -sf -c /tmp/qa-cookies.txt \
         -H "Content-Type: application/json" \
-        -d "$(jq -n --arg u "$AUDIOBOOKS_QA_USER" --arg c "$TOTP_CODE" '{username: $u, code: $c}')" \
-        "$API_BASE/auth/login" 2>/dev/null)
+        -d @- "$API_BASE/auth/login" 2>/dev/null)
     LOGIN_STATUS=$?
     echo "Login response: $LOGIN_RESP"
 
