@@ -4538,6 +4538,16 @@ async function loadVersionInfo() {
 
     const versionEl = document.getElementById("current-version");
     if (versionEl) versionEl.textContent = data.version || "unknown";
+    // Build stamp (bd Audiobook-Manager-51b): one version can be many commits
+    const buildEl = document.getElementById("current-build");
+    if (buildEl) {
+      const b = data.build;
+      buildEl.textContent = b
+        ? b.commit +
+          (b.dirty ? " (modified)" : "") +
+          (b.built ? ", " + b.built : "")
+        : "not recorded";
+    }
   } catch (error) {
     console.error("Failed to load version:", error);
   }

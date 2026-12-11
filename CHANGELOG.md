@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Build stamp: an install records the commit it came from** — `install.sh` and `upgrade.sh` write
+  `BUILD_INFO` (commit, modified flag, build time) next to `VERSION`; `/api/system/version` reports it as `build`
+  and the Utilities page shows it; `upgrade.sh --check` offers the same version at a different commit as an
+  upgrade instead of "identical"; `--remote` deploys, release tarballs and Docker images carry the stamp
+  (bd `Audiobook-Manager-51b`)
 - **Browser rescue route for books the Audible API refuses** — when both API formats fail, the downloader fetches the
   book through a signed-in Chromium profile, one at a time, as `<ASIN>_<Title>-LC_128_44100_stereo.aax`, which the
   queue builder and converter already read like an API download (bd `Audiobook-Manager-b0my.9`)

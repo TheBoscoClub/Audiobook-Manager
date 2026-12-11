@@ -1543,6 +1543,13 @@ do_system_install() {
         sudo cp "${SCRIPT_DIR}/VERSION" "${APP_DIR}/"
         sudo chmod 644 "${APP_DIR}/VERSION"
         echo "  Installed: ${APP_DIR}/VERSION ($(cat "${SCRIPT_DIR}/VERSION"))"
+        # Build stamp: the commit this install came from (bd Audiobook-Manager-51b)
+        if bash "${SCRIPT_DIR}/scripts/build-stamp.sh" "$SCRIPT_DIR" | sudo tee "${APP_DIR}/BUILD_INFO" >/dev/null; then
+            sudo chmod 644 "${APP_DIR}/BUILD_INFO"
+            echo "  Installed: ${APP_DIR}/BUILD_INFO"
+        else
+            echo -e "${YELLOW}  Warning: could not write ${APP_DIR}/BUILD_INFO${NC}"
+        fi
     fi
 
     # Install install-manifest.json so the deployed manifest tracks VERSION.
@@ -2475,6 +2482,13 @@ do_user_install() {
         cp "${SCRIPT_DIR}/VERSION" "${LIB_DIR}/"
         chmod 644 "${LIB_DIR}/VERSION"
         echo "  Installed: ${LIB_DIR}/VERSION ($(cat "${SCRIPT_DIR}/VERSION"))"
+        # Build stamp: the commit this install came from (bd Audiobook-Manager-51b)
+        if bash "${SCRIPT_DIR}/scripts/build-stamp.sh" "$SCRIPT_DIR" >"${LIB_DIR}/BUILD_INFO"; then
+            chmod 644 "${LIB_DIR}/BUILD_INFO"
+            echo "  Installed: ${LIB_DIR}/BUILD_INFO"
+        else
+            echo -e "${YELLOW}  Warning: could not write ${LIB_DIR}/BUILD_INFO${NC}"
+        fi
     fi
 
     # Install reference-system snapshot for the About page

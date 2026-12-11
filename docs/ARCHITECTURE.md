@@ -2059,6 +2059,16 @@ it and everything the service account can write as untrusted:
 8. `verifying` — Health check endpoints
 9. `complete` / `failed` — Write result to status file
 
+### Build Stamp
+
+Every install records the commit it came from in `<install root>/BUILD_INFO` (JSON: `commit`, `dirty`, `built`),
+written by `scripts/build-stamp.sh` from `install.sh` and `upgrade.sh`. A staged release re-points one version at
+many commits, so the version alone cannot identify a build. The stamp comes from git in a checkout; a copy without
+`.git` carries one (`upgrade.sh --remote` sends it with the sync, `create-release.sh` puts it in the tarball, the
+Docker image gets `GIT_COMMIT` from the release workflow). `/api/system/version` reports it as `build` and the
+Utilities page shows it. `upgrade.sh --check` treats the same version at a different known commit as an upgrade
+("Same version, different build"); without a stamp on either side it still needs `--force`.
+
 ### Preflight System
 
 Upgrades require a valid preflight check before execution (unless `--force`). Inspired by LEAPP's pre-upgrade validation pattern.

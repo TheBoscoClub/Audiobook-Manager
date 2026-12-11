@@ -450,6 +450,14 @@ do_remote_upgrade() {
         --exclude='testdata' \
         -e "ssh ${ssh_opts[*]}" \
         "$project_dir/" "$ssh_target:$remote_tmp/"
+    # The synced copy has no .git: carry this checkout's build stamp with it
+    # so the remote install records the real commit (bd Audiobook-Manager-51b).
+    if [[ -f "$project_dir/scripts/build-stamp.sh" ]]; then
+        # shellcheck disable=SC2029  # $remote_tmp intentionally expands client-side
+        bash "$project_dir/scripts/build-stamp.sh" "$project_dir" |
+            ssh "${ssh_opts[@]}" "$ssh_target" "cat > '$remote_tmp/BUILD_INFO'" ||
+            echo -e "${YELLOW}  Warning: build stamp not carried to the remote${NC}"
+    fi
     echo -e "${GREEN}  Project synced${NC}"
 
     # Run upgrade.sh remotely with full lifecycle
@@ -786,6 +794,11 @@ create_backup() {
     fi
 }
 
+# Commit from a build stamp (scripts/build-stamp.sh JSON) on stdin; empty if none.
+_build_stamp_commit() {
+    grep -oP '"commit":\s*"\K[^"]+' | head -1
+}
+
 check_for_updates() {
     local project="$1"
     local installed="$2"
@@ -803,6 +816,18 @@ check_for_updates() {
 
     case $result in
         0)
+            # Same version: staged releases re-point one version at many commits,
+            # so compare the build stamps (bd Audiobook-Manager-51b). Both must be
+            # known; an install without BUILD_INFO keeps the old behaviour.
+            local proj_commit inst_commit
+            proj_commit=$(_build_stamp_commit < <(bash "${project}/scripts/build-stamp.sh" "$project" 2>/dev/null))
+            inst_commit=$(_build_stamp_commit <"${installed}/BUILD_INFO" 2>/dev/null)
+            if [[ -n "$proj_commit" && "$proj_commit" != "unknown" &&
+                -n "$inst_commit" && "$inst_commit" != "unknown" &&
+                "$proj_commit" != "$inst_commit" ]]; then
+                echo -e "${GREEN}Same version, different build: ${inst_commit:0:12} → ${proj_commit:0:12}${NC}"
+                return 0
+            fi
             if [[ "$FORCE" == "true" ]]; then
                 echo -e "${YELLOW}Versions are identical, but --force specified. Proceeding.${NC}"
                 return 0
@@ -2824,6 +2849,17 @@ do_upgrade() {
             sudo cp "${project}/VERSION" "$target/" 2>/dev/null || true
         else
             cp "${project}/VERSION" "$target/" 2>/dev/null || true
+        fi
+
+        # Build stamp: which commit this install came from (bd Audiobook-Manager-51b)
+        if [[ -f "${project}/scripts/build-stamp.sh" ]]; then
+            if bash "${project}/scripts/build-stamp.sh" "$project" |
+                $use_sudo tee "$target/BUILD_INFO" >/dev/null; then
+                $use_sudo chmod 644 "$target/BUILD_INFO"
+                echo -e "${GREEN}  Build stamp: $(_build_stamp_commit <"$target/BUILD_INFO" | cut -c1-12)${NC}"
+            else
+                echo -e "${YELLOW}  Warning: could not write the build stamp $target/BUILD_INFO${NC}"
+            fi
         fi
 
         # Update reference-system.yml (shipped alongside VERSION so the

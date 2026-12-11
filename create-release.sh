@@ -87,6 +87,9 @@ build_release() {
 
     # VERSION file
     cp "${SCRIPT_DIR}/VERSION" "${staging_dir}/"
+    # Build stamp: the tarball has no .git, so carry the commit it was cut from
+    # (scripts/build-stamp.sh reads it back on install; bd Audiobook-Manager-51b)
+    bash "${SCRIPT_DIR}/scripts/build-stamp.sh" "${SCRIPT_DIR}" >"${staging_dir}/BUILD_INFO"
 
     # Main scripts (root level)
     for script in install.sh upgrade.sh uninstall.sh migrate-api.sh; do

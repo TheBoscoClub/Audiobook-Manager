@@ -132,6 +132,11 @@ COPY README.md /app/README.md
 # Copy version and release information
 COPY VERSION /app/VERSION
 
+# Build stamp: the commit the image was built from (bd Audiobook-Manager-51b);
+# the release workflow passes GIT_COMMIT, a local build leaves it "unknown"
+ARG GIT_COMMIT=unknown
+RUN printf '{"commit": "%s", "dirty": false, "built": "%s"}\n' "${GIT_COMMIT}" "$(date -Iseconds)" > /app/BUILD_INFO
+
 # Create .release-info for version identification
 # Note: Docker upgrades via image pulls, not upgrade.sh
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]

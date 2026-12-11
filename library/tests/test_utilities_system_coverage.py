@@ -504,3 +504,47 @@ class TestPurgeCdnCacheScopedToken:
         assert response.status_code == 503
         assert "not configured" in response.get_json()["error"]
         mock_urlopen.assert_not_called()
+
+
+# =========================================================================
+# get_version — build stamp (bd Audiobook-Manager-51b)
+# =========================================================================
+
+
+class TestGetVersionBuildStamp:
+    """BUILD_INFO next to VERSION identifies the commit an install came from."""
+
+    def test_build_stamp_reported(self, flask_app, session_temp_dir):
+        (session_temp_dir / "VERSION").write_text("1.0.0")
+        stamp = session_temp_dir / "BUILD_INFO"
+        stamp.write_text(
+            json.dumps({"commit": "a" * 40, "dirty": True, "built": "2026-12-11T13:00:00-06:00"})
+        )
+        try:
+            with flask_app.test_client() as client:
+                data = client.get("/api/system/version").get_json()
+        finally:
+            stamp.unlink()
+        assert data["build"] == {
+            "commit": "a" * 12,
+            "dirty": True,
+            "built": "2026-12-11T13:00:00-06:00",
+        }
+
+    def test_no_build_key_without_stamp(self, flask_app, session_temp_dir):
+        (session_temp_dir / "VERSION").write_text("1.0.0")
+        with flask_app.test_client() as client:
+            data = client.get("/api/system/version").get_json()
+        assert "build" not in data
+
+    def test_malformed_stamp_ignored(self, flask_app, session_temp_dir):
+        (session_temp_dir / "VERSION").write_text("1.0.0")
+        stamp = session_temp_dir / "BUILD_INFO"
+        stamp.write_text("not json")
+        try:
+            with flask_app.test_client() as client:
+                data = client.get("/api/system/version").get_json()
+        finally:
+            stamp.unlink()
+        assert data["version"] == "1.0.0"
+        assert "build" not in data

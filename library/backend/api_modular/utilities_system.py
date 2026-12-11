@@ -512,6 +512,30 @@ def _read_version_file() -> str:
     return "unknown"
 
 
+def _read_build_stamp() -> dict | None:
+    """Read BUILD_INFO next to VERSION (bd Audiobook-Manager-51b).
+
+    The installers write it from scripts/build-stamp.sh. Returns the short
+    commit, the dirty flag and the build time, or None when the file is
+    absent or not the stamp's JSON.
+    """
+    project_root = _resolve_project_root()
+    if project_root is None:
+        return None
+    stamp_file = project_root.parent / "BUILD_INFO"
+    try:
+        data = json.loads(stamp_file.read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("commit"), str):
+        return None
+    return {
+        "commit": data["commit"][:12],
+        "dirty": bool(data.get("dirty", False)),
+        "built": str(data.get("built", "")),
+    }
+
+
 def _read_project_version(version_path: str) -> str | None:
     """Read version string from a validated VERSION file path.
 
@@ -807,6 +831,9 @@ def get_version() -> FlaskResponse:
     """
     version = _read_version_file()
     response: dict = {"version": version}
+    build = _read_build_stamp()
+    if build is not None:
+        response["build"] = build
     instance_badge = os.environ.get("INSTANCE_BADGE", "")
     if instance_badge:
         response["instance_badge"] = instance_badge

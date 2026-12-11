@@ -1335,7 +1335,7 @@ The library exposes a REST API on port 5001:
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/api/system/health` | GET | Health check (unauthenticated, for monitoring) |
-| `/api/system/version` | GET | Get installed version |
+| `/api/system/version` | GET | Get installed version and, when recorded, its build stamp (`build`: short commit, `dirty`, `built`) |
 | `/api/system/services` | GET | Get status of all services |
 | `/api/system/services/<name>/start` | POST | Start a service |
 | `/api/system/services/<name>/stop` | POST | Stop a service |

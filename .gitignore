@@ -485,3 +485,4 @@ vm-test-manifest.json
 .claude/local-scrub-map.txt
 # Observations of this host's installation (e.g. docs/local-storage-capacity.md)
 docs/**/local-*.md
+BUILD_INFO
