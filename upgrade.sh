@@ -2659,13 +2659,7 @@ do_upgrade() {
         local derive_dropin_src="${project}/systemd/audiobook-api-derive-secrets.conf.example"
         local derive_dropin_dir="/etc/systemd/system/audiobook-api.service.d"
         if [[ -x /usr/bin/derive-service-secret ]] && [[ -f "$derive_dropin_src" ]]; then
-            if [[ "$DRY_RUN" == "true" ]]; then
-                echo "  [DRY-RUN] Would install: ${derive_dropin_dir}/derive-secrets.conf"
-            else
-                $use_sudo mkdir -p "$derive_dropin_dir"
-                $use_sudo install -m 0644 "$derive_dropin_src" "${derive_dropin_dir}/derive-secrets.conf"
-                echo "  Installed: ${derive_dropin_dir}/derive-secrets.conf (derive-service-secret detected)"
-            fi
+            _install_api_derive_dropin "$derive_dropin_src" "$derive_dropin_dir" "$use_sudo"
         else
             echo "  Skipped derive-secrets drop-in: /usr/bin/derive-service-secret not present (stock *_FILE pointer files remain in use)"
         fi
@@ -3192,6 +3186,50 @@ _conf_key_value() {
     printf '%s' "$val"
 }
 
+_install_api_derive_dropin() {
+    # Render the API's derive-secrets drop-in template ($1) into directory $2
+    # as derive-secrets.conf. $3 is the privilege prefix ("sudo" or empty). The
+    # secret-store entry that holds the Cloudflare purge token is the
+    # installation's: CLOUDFLARE_PURGE_TOKEN_STORE_VAR from the environment,
+    # else from the installed config. Unset or malformed -> nothing is written
+    # and a drop-in installed earlier stays as it is (derive-service-secret
+    # fails closed, so renaming the entry under a running host would stop its
+    # API). Never fatal: the stock *_FILE pointer stubs work without it.
+    # (bd Audiobook-Manager-1c32)
+    local src="$1" dir="$2" use_sudo="$3"
+    local key="CLOUDFLARE_PURGE_TOKEN_STORE_VAR"
+    local conf="${AUDIOBOOKS_CONF:-/etc/audiobooks/audiobooks.conf}"
+    local var="${CLOUDFLARE_PURGE_TOKEN_STORE_VAR:-}" rc=0
+    local dest="${dir}/derive-secrets.conf"
+    local kept="; an installed drop-in is left unchanged"
+    if [[ -z "$var" ]]; then
+        var=$(_conf_key_value "$key" "$conf" privileged) || rc=$?
+        if [[ "$rc" -ne 0 ]]; then
+            echo "  Skipped derive-secrets drop-in: ${conf} could not be read, so ${key} is unknown${kept}"
+            return 0
+        fi
+    fi
+    if [[ -z "$var" ]]; then
+        echo "  Skipped derive-secrets drop-in: ${key} is not set (name the secret-store entry holding the Cloudflare purge token in ${conf}${kept})"
+        return 0
+    fi
+    if [[ ! "$var" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+        echo "  Skipped derive-secrets drop-in: ${key} is not a valid variable name${kept}"
+        return 0
+    fi
+    if [[ "$DRY_RUN" == "true" ]]; then
+        echo "  [DRY-RUN] Would install: ${dest}"
+        return 0
+    fi
+    local rendered
+    rendered=$(mktemp)
+    sed "s|@CLOUDFLARE_PURGE_TOKEN_STORE_VAR@|${var}|g" "$src" >"$rendered"
+    $use_sudo mkdir -p "$dir"
+    $use_sudo install -m 0644 "$rendered" "$dest"
+    rm -f "${rendered:?}"
+    echo "  Installed: ${dest} (derive-service-secret detected)"
+}
+
 _purge_conf_read() {
     # purge_cloudflare_cache's config read: KEY ($1) into the variable named
     # $2, using the caller's locals conf, conf_via, conf_unreadable and
@@ -3240,8 +3278,8 @@ purge_cloudflare_cache() {
     # If sudo -n is refused or the privileged read fails, the purge is skipped
     # with a message naming the file — an unreadable file never passes for an
     # unset key — and the upgrade's exit status is unaffected (an environment
-    # CLOUDFLARE_PURGE_TOKEN_FILE is still used then, without a note: bd
-    # Audiobook-Manager-3q1e). No privilege is
+    # CLOUDFLARE_PURGE_TOKEN_FILE is still used then, with a note naming the
+    # unreadable config: bd Audiobook-Manager-3q1e). No privilege is
     # used when CF_ZONE_ID and CLOUDFLARE_PURGE_TOKEN are both in the
     # environment, when every file still consulted is readable, or as root.
     # CF_ZONE_ID + CLOUDFLARE_PURGE_TOKEN_FILE in the environment with an
@@ -3294,6 +3332,11 @@ purge_cloudflare_cache() {
                 token=""
                 echo -e "${YELLOW}  Cloudflare cache purge skipped (CLOUDFLARE_PURGE_TOKEN_FILE ${token_file} not readable by $(id -un) and sudo -n could not read it)${NC}"
                 return 0
+            fi
+            # An inline token in the unreadable config would have outranked
+            # this file: purging with the file is still right, but say so.
+            if [[ -n "$token" && -n "$conf_unreadable" ]]; then
+                echo -e "${YELLOW}  Note: ${conf} not readable by $(id -un); an inline CLOUDFLARE_PURGE_TOKEN in it was not considered, purging with the token from CLOUDFLARE_PURGE_TOKEN_FILE${NC}"
             fi
         fi
     fi

@@ -2302,7 +2302,7 @@ The resolver is name-agnostic, so any credential supports an optional `*_FILE` p
 
 Operators wanting root-derived per-boot secrets can point the `*_FILE` pointers at `/run/audiobooks/` paths populated by a `derive-service-secret` systemd drop-in — see the template `systemd/audiobook-api-derive-secrets.conf.example` and `docs/EMAIL-SETUP.md`. The app's contract remains just the pointer pattern; the derive tooling is operator-side and optional.
 
-The shipped template derives exactly **one** secret: the Cloudflare cache-purge token (store entry `CF_TOKEN_CACHE_PURGE` → `/run/audiobooks/cloudflare-purge-token`, mode `0400`, owner `audiobooks`). `audiobook-api.service` provides the target directory via `RuntimeDirectory=audiobooks`, which systemd wipes and recreates on every start — so the derived value is refreshed each start and cannot drift from the canonical store. **No SMTP secret is derived**, because the default mail path has none.
+The shipped template derives exactly **one** secret: the Cloudflare cache-purge token (the store entry named by `CLOUDFLARE_PURGE_TOKEN_STORE_VAR` in `audiobooks.conf` → `/run/audiobooks/cloudflare-purge-token`, mode `0400`, owner `audiobooks`). `audiobook-api.service` provides the target directory via `RuntimeDirectory=audiobooks`, which systemd wipes and recreates on every start — so the derived value is refreshed each start and cannot drift from the canonical store. **No SMTP secret is derived**, because the default mail path has none.
 
 Resolution precedence (first non-empty wins):
 

@@ -2032,9 +2032,25 @@ EOF
             local derive_dropin_src="${SCRIPT_DIR}/systemd/audiobook-api-derive-secrets.conf.example"
             local derive_dropin_dir="${SYSTEMD_DIR}/audiobook-api.service.d"
             if [[ -x /usr/bin/derive-service-secret ]] && [[ -f "$derive_dropin_src" ]]; then
-                sudo mkdir -p "$derive_dropin_dir"
-                sudo install -m 0644 "$derive_dropin_src" "${derive_dropin_dir}/derive-secrets.conf"
-                echo "  Installed: ${derive_dropin_dir}/derive-secrets.conf (derive-service-secret detected)"
+                # The secret-store entry holding the Cloudflare purge token is
+                # the installation's own value (bd Audiobook-Manager-1c32): the
+                # environment, else an existing audiobooks.conf. Unset -> no
+                # drop-in, and an installed one is left as it is.
+                local derive_store_var="${CLOUDFLARE_PURGE_TOKEN_STORE_VAR:-}"
+                if [[ -z "$derive_store_var" ]] && sudo test -f "${CONFIG_DIR}/audiobooks.conf"; then
+                    derive_store_var=$(sudo grep -h -E '^[[:space:]]*CLOUDFLARE_PURGE_TOKEN_STORE_VAR[[:space:]]*=' \
+                        "${CONFIG_DIR}/audiobooks.conf" | tail -n 1 |
+                        sed -E 's/^[^=]*=[[:space:]]*//; s/[[:space:]]*$//; s/^"(.*)"$/\1/; s/^'"'"'(.*)'"'"'$/\1/') || derive_store_var=""
+                fi
+                if [[ "$derive_store_var" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+                    sudo mkdir -p "$derive_dropin_dir"
+                    sed "s|@CLOUDFLARE_PURGE_TOKEN_STORE_VAR@|${derive_store_var}|g" "$derive_dropin_src" |
+                        sudo tee "${derive_dropin_dir}/derive-secrets.conf" >/dev/null
+                    sudo chmod 0644 "${derive_dropin_dir}/derive-secrets.conf"
+                    echo "  Installed: ${derive_dropin_dir}/derive-secrets.conf (derive-service-secret detected)"
+                else
+                    echo "  Skipped derive-secrets drop-in: CLOUDFLARE_PURGE_TOKEN_STORE_VAR is not set to a valid variable name (name the secret-store entry holding the Cloudflare purge token in ${CONFIG_DIR}/audiobooks.conf or the environment); an installed drop-in is left unchanged"
+                fi
             else
                 echo "  Skipped derive-secrets drop-in: /usr/bin/derive-service-secret not present (stock *_FILE pointer files under ${CONFIG_DIR} remain in use)"
             fi

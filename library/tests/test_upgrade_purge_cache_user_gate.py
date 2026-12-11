@@ -690,3 +690,70 @@ def test_legacy_install_dir_check_recognises_compat_symlink():
         "audit_and_cleanup must verify the symlink resolves to the canonical "
         "lib location before declaring it healthy"
     )
+
+
+# ── bd Audiobook-Manager-3q1e: the env token-file fallback is announced ─────
+
+
+@ROOT_ONLY
+def test_env_token_file_with_unreadable_config_names_the_config(tmp_path):
+    """
+    CF_ZONE_ID + CLOUDFLARE_PURGE_TOKEN_FILE in the environment, an unreadable
+    config (sudo -n refused) that may hold an inline token which outranks the
+    file: the purge proceeds with the file token but says the config could not
+    be read, instead of passing silently.
+    """
+    h = _harness(tmp_path)
+    token_file = tmp_path / "cloudflare-purge-token"
+    token_file.write_text("fake-file-token-3q1e\n")
+    _root_only(h["conf"], f'CLOUDFLARE_PURGE_TOKEN="{FAKE_TOKEN}"\n')
+    proc = _run_purge(
+        h, {"CF_ZONE_ID": "envzone", "CLOUDFLARE_PURGE_TOKEN_FILE": str(token_file)}
+    )  # the sudo stub refuses
+    _, stdin = _curl_seen(h)
+    assert "rc=0" in proc.stdout, proc.stdout + proc.stderr
+    assert f"{h['conf']} not readable by" in proc.stdout, proc.stdout
+    assert "inline" in proc.stdout and "CLOUDFLARE_PURGE_TOKEN_FILE" in proc.stdout, proc.stdout
+    assert "Bearer fake-file-token-3q1e" in stdin, "the purge no longer uses the environment file"
+    assert "CDN cache purged" in proc.stdout, proc.stdout
+
+
+@ROOT_ONLY
+def test_env_token_file_with_readable_config_prints_no_note(tmp_path):
+    """A readable config: nothing to announce."""
+    h = _harness(tmp_path)
+    token_file = tmp_path / "cloudflare-purge-token"
+    token_file.write_text("fake-file-token-3q1e\n")
+    h["conf"].write_text('CF_ZONE_ID="confzone"\n')
+    proc = _run_purge(h, {"CF_ZONE_ID": "envzone", "CLOUDFLARE_PURGE_TOKEN_FILE": str(token_file)})
+    assert "CDN cache purged" in proc.stdout, proc.stdout + proc.stderr
+    assert "not readable" not in proc.stdout, proc.stdout
+
+
+# ── bd Audiobook-Manager-3q1e: a failed config read is not retried ─────────
+
+
+@ROOT_ONLY
+@pytest.mark.parametrize(
+    "sudo_env",
+    [
+        pytest.param({"STUB_SUDO_MODE": "allow-true-only"}, id="sudo-refuses-grep"),
+        pytest.param({"STUB_SUDO_MODE": "allow"}, id="privileged-grep-read-error"),
+    ],
+)
+def test_failed_config_read_with_zone_from_env_is_not_retried(tmp_path, sudo_env):
+    """
+    CF_ZONE_ID in the environment, the token only in a config the privileged
+    read cannot open: exactly the probe and one read go through sudo, then the
+    config counts as unreadable (no sudo call per remaining key), and no curl.
+    """
+    h = _harness(tmp_path)
+    _root_only(h["conf"], f'CLOUDFLARE_PURGE_TOKEN="{FAKE_TOKEN}"\n')
+    proc = _run_purge(h, {"CF_ZONE_ID": "abc123", **sudo_env})
+    args, stdin = _curl_seen(h)
+    assert "rc=0" in proc.stdout, proc.stdout + proc.stderr
+    assert f"{h['conf']} not readable by" in proc.stdout, proc.stdout
+    assert args == "" and stdin == "", "curl was called although the config was not read"
+    calls = _sudo_calls(h)
+    assert calls[0] == "-n true" and len(calls) == 2, calls
+    assert "grep" in calls[1], calls
