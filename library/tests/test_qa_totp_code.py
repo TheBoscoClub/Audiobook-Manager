@@ -90,3 +90,15 @@ def test_doc_step_has_no_secret_in_any_command_line():
     assert "b32decode('$" not in block
     assert "python3 -c" not in block.split("# Login")[0]
     assert "qa_totp_code.py" in block
+
+
+def test_doc_login_request_is_fed_a_body():
+    # Review of 7ec4e09d: `-d @-` with nothing on stdin posted an empty body,
+    # so step 6c reported "login rejected" on every run.
+    text = DOC.read_text()
+    start = text.index("### 6c. Auth Flow Test")
+    block = text[start : text.index("### 6d.", start)]
+    login = block.split("# Login", 1)[1].split("LOGIN_STATUS=$?", 1)[0]
+    assert "-d @-" in login
+    assert '<<<"$(jq -n' in login
+    assert "$TOTP_CODE" in login

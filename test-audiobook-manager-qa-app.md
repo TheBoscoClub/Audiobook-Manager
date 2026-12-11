@@ -564,7 +564,8 @@ else
     # Login
     LOGIN_RESP=$(curl -sf -c /tmp/qa-cookies.txt \
         -H "Content-Type: application/json" \
-        -d @- "$API_BASE/auth/login" 2>/dev/null)
+        -d @- "$API_BASE/auth/login" 2>/dev/null \
+        <<<"$(jq -n --arg u "$AUDIOBOOKS_QA_USER" --arg c "$TOTP_CODE" '{username: $u, code: $c}')")
     LOGIN_STATUS=$?
     echo "Login response: $LOGIN_RESP"
 
