@@ -167,3 +167,19 @@ def test_rebuild_does_not_rescan_library_per_source(tmp_path):
     # One sort per source at most for its own word set, plus a fixed handful for
     # the indexes; the old loop started one per library title per source.
     assert calls < len(sources) + 40, f"{calls} sort processes for {len(sources)} sources"
+
+
+@pytest.mark.parametrize("words", ["9 10 2a", "2a 10 9", "10 2a 9", "01 1 x", "1 01 x"])
+def test_word_signature_ignores_word_order_with_numbers(words):
+    # Review of bd38.7: awk compared numeric-looking words as numbers, so the
+    # signature depended on the input order when numbers and words interleave.
+    script = (REPO / "scripts" / "build-conversion-queue").read_text()
+    awk_fn = script.split("AWK_WORD_SIG='", 1)[1].split("'\n", 1)[0]
+    out = subprocess.run(
+        ["awk", awk_fn + "\n{ print sig($0) }"],
+        input=words + "\n",
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert out == " ".join(sorted(words.split(" ")))

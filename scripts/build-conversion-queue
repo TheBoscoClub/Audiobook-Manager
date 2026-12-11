@@ -366,8 +366,10 @@ matches_main_title() {
 AWK_WORD_SIG='function sig(s,   n, w, i, j, t, r) {
     n = split(s, w, / /)
     for (i = 2; i <= n; i++) {
-        t = w[i]
-        for (j = i - 1; j >= 1 && w[j] > t; j--) w[j + 1] = w[j]
+        # Concatenating "" forces a string compare: split() makes number-like
+        # words strnums, which awk would otherwise compare numerically.
+        t = w[i] ""
+        for (j = i - 1; j >= 1 && (w[j] "") > t; j--) w[j + 1] = w[j]
         w[j + 1] = t
     }
     r = ""
