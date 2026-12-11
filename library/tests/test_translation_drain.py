@@ -453,29 +453,66 @@ def test_gpu_failure_tears_down_and_fails(rig: Rig, fail, extra, expect):
         assert rig.rows() == [("pending", 0, 0, None)], rig.rows()
 
 
+# Upper bound for a signalled drain to finish its teardown. The script's own
+# worst case is a few seconds (TERM grace 3 s plus a handful of stub calls);
+# the rest is headroom for a starved CI runner (bd Audiobook-Manager-goa).
+SIGNALLED_EXIT_TIMEOUT = 180
+
+
+def _run_signalled(rig: Rig, ready: str, env: dict[str, str], what: str):
+    """Start the drain, wait for the ``ready`` marker, SIGTERM it, and wait for it.
+
+    Output goes to files, not pipes, and the wait is on the drain's PID: a pipe
+    is only at EOF when EVERY process that inherited it has exited, so reading
+    one (``communicate``) also waits for any child that outlives the drain
+    (the disowned tunnel's ``sleep 300``, an orphaned ``sleep 0.1``) — a
+    teardown measured by whoever else still holds the pipe, not by the drain.
+    The drain runs in its own session so a failure kills every leftover, and a
+    timeout reports the stub call log instead of a bare TimeoutExpired.
+    Returns (returncode, stdout, stderr, seconds from signal to exit).
+    """
+    out_path, err_path = rig.tmp / "drain.out", rig.tmp / "drain.err"
+    with out_path.open("w") as out_fh, err_path.open("w") as err_fh:
+        proc = subprocess.Popen(
+            ["bash", str(DRAIN)],
+            env=env,
+            stdout=out_fh,
+            stderr=err_fh,
+            start_new_session=True,
+        )
+        try:
+            deadline = time.monotonic() + 60
+            while not (rig.stubs / ready).exists():
+                assert time.monotonic() < deadline, f"{what} never started"
+                assert proc.poll() is None, out_path.read_text() + err_path.read_text()
+                time.sleep(0.05)
+            t0 = time.monotonic()
+            proc.send_signal(signal.SIGTERM)
+            try:
+                proc.wait(timeout=SIGNALLED_EXIT_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                pytest.fail(
+                    f"drain still running {SIGNALLED_EXIT_TIMEOUT}s after SIGTERM"
+                    f"\ncalls={rig.calls()}\n--- stdout\n{out_path.read_text()}"
+                    f"\n--- stderr\n{err_path.read_text()}"
+                )
+            elapsed = time.monotonic() - t0
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)  # leftover children, if any
+            except ProcessLookupError:
+                pass
+    return proc.returncode, out_path.read_text(), err_path.read_text(), elapsed
+
+
 def test_sigterm_mid_batch_tears_down(rig: Rig):
-    proc = subprocess.Popen(
-        ["bash", str(DRAIN)],
-        env=rig.env(STUB_FAIL="sigterm"),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    try:
-        deadline = time.monotonic() + 30
-        while not (rig.stubs / "batch-running").exists():
-            assert time.monotonic() < deadline, "batch never started"
-            assert proc.poll() is None, proc.communicate()
-            time.sleep(0.1)
-        proc.send_signal(signal.SIGTERM)
-        out, err = proc.communicate(timeout=60)
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-    assert proc.returncode == 143, out + err
+    rc, out, err, _ = _run_signalled(rig, "batch-running", rig.env(STUB_FAIL="sigterm"), "batch")
+    assert rc == 143, out + err
     assert "received SIGTERM" in out
     assert "batch-got-TERM" in rig.calls()
-    _assert_torn_down(rig, subprocess.CompletedProcess([], proc.returncode, out, err))
+    _assert_torn_down(rig, subprocess.CompletedProcess([], rc, out, err))
     assert rig.rows() == [("pending", 0, 0, None)]
     assert "batch-narration" not in rig.verbs(), "a signalled run must not start new work"
 
@@ -484,26 +521,8 @@ def test_sigterm_during_up_is_handled_immediately(rig: Rig):
     """bash defers traps while a FOREGROUND child runs; `up` runs as a
     background child + wait, so the trap fires at once and destroys the node
     the half-finished `up` created (found by label, id never learned)."""
-    proc = subprocess.Popen(
-        ["bash", str(DRAIN)],
-        env=rig.env(STUB_UP_SLEEP="60"),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    try:
-        deadline = time.monotonic() + 30
-        while not (rig.stubs / "up-running").exists():
-            assert time.monotonic() < deadline, "up never started"
-            time.sleep(0.05)
-        t0 = time.monotonic()
-        proc.send_signal(signal.SIGTERM)
-        out, err = proc.communicate(timeout=60)
-        elapsed = time.monotonic() - t0
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-    assert proc.returncode == 143, out + err
+    rc, out, err, elapsed = _run_signalled(rig, "up-running", rig.env(STUB_UP_SLEEP="60"), "up")
+    assert rc == 143, out + err
     assert elapsed < 15, f"trap waited {elapsed:.1f}s — deferred until `up` returned"
     assert "up-got-TERM" in rig.calls()
     _assert_torn_down(rig, subprocess.CompletedProcess([], 143, out, err))

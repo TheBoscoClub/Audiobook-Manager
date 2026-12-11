@@ -213,7 +213,9 @@ def requeue_quarantined(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="drain_queue", description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(
+        prog="drain_queue", description=(__doc__ or "drain_queue").splitlines()[0]
+    )
     parser.add_argument("--db", required=True, type=Path)
     sub = parser.add_subparsers(dest="cmd", required=True)
     cnt = sub.add_parser("count")
