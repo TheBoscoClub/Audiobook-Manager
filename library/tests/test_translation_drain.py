@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import fcntl
 import os
+import re
 import signal
 import sqlite3
 import subprocess
@@ -254,6 +255,9 @@ class Rig:
             "VAST_API_KEY_FILE": str(self.keyfile),
             "AUDIOBOOKS_DRAIN_LABEL": self.label,
             "AUDIOBOOKS_DRAIN_REAPER_HEARTBEAT": str(self.heartbeat),
+            # Pinned so the cap-arithmetic tests below stay independent of the
+            # shipped default (test_shipped_per_run_cap_default_is_25 covers that).
+            "AUDIOBOOKS_DRAIN_BUDGET_USD": "10",
         }
         env.update(extra)
         return env
@@ -539,6 +543,25 @@ def test_narration_failure_exits_nonzero_and_stays_pending(tmp_path: Path):
 def _guard_cap(r: Rig) -> str:
     line = next(c for c in r.calls() if c.startswith("guard "))
     return line.split("--cap ")[1].split()[0]
+
+
+def test_shipped_per_run_cap_default_is_25(rig: Rig):
+    """Operator 2026-10-13 raised the per-run default to $25 (bd 535); the
+    drain, the reaper and the config library must agree on it."""
+    proc = rig.run(AUDIOBOOKS_DRAIN_BUDGET_USD="", STUB_CREDIT_BEFORE="100.00")
+    assert proc.returncode == 0, _out(proc)
+    assert _guard_cap(rig) == "25.00"
+    repo = Path(__file__).resolve().parents[2]
+    for rel, pattern in (
+        ("scripts/translation-drain.sh", r'BUDGET="\$\{AUDIOBOOKS_DRAIN_BUDGET_USD:-(\d+)\}"'),
+        (
+            "scripts/translation-drain-reaper.sh",
+            r'BUDGET="\$\{AUDIOBOOKS_DRAIN_BUDGET_USD:-(\d+)\}"',
+        ),
+        ("lib/audiobook-config.sh", r"AUDIOBOOKS_DRAIN_BUDGET_USD:=(\d+)\}"),
+    ):
+        m = re.search(pattern, (repo / rel).read_text())
+        assert m is not None and m.group(1) == "25", (rel, m and m.group(1))
 
 
 def test_monthly_under_budget_uses_per_run_cap(rig: Rig):

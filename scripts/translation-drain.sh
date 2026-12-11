@@ -29,7 +29,7 @@
 # script cannot (SIGKILL, OOM, power loss).
 #
 # Configuration (lib/audiobook-config.sh defaults, override in audiobooks.conf):
-#   AUDIOBOOKS_DRAIN_BUDGET_USD           per-run spend cap (10)
+#   AUDIOBOOKS_DRAIN_BUDGET_USD           per-run spend cap (25)
 #   AUDIOBOOKS_DRAIN_MONTHLY_BUDGET_USD   calendar-month ceiling, local time (100)
 #   AUDIOBOOKS_DRAIN_MIN_RUN_USD          smallest cap worth renting for (1)
 #   AUDIOBOOKS_DRAIN_MAX_MINUTES          wall-clock limit, subtitle batch (240)
@@ -94,7 +94,7 @@ fi
 # shellcheck source=/dev/null
 source "$CONFIG_LIB"
 
-BUDGET="${AUDIOBOOKS_DRAIN_BUDGET_USD:-10}"
+BUDGET="${AUDIOBOOKS_DRAIN_BUDGET_USD:-25}"
 MONTHLY="${AUDIOBOOKS_DRAIN_MONTHLY_BUDGET_USD:-100}"
 MIN_RUN="${AUDIOBOOKS_DRAIN_MIN_RUN_USD:-1}"
 MAX_MINUTES="${AUDIOBOOKS_DRAIN_MAX_MINUTES:-240}"

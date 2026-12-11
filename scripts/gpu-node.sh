@@ -63,7 +63,16 @@
 #
 # Environment overrides (all optional):
 #   GPU_NODE_LABEL      instance label / ownership tag   (default: abm-translate)
-#   GPU_NODE_GPU        gpu_name filter for search/up    (default: H100 SXM)
+#   GPU_NODE_GPU        gpu_name preference list, comma-separated, tried in
+#                       order within the price ceiling; the first name with a
+#                       qualifying offer wins (default: "A100 SXM4,A100 PCIE,
+#                       L40S,RTX 6000Ada,H100 SXM"). Memory floor: Qwen3-8B plus
+#                       whisper large-v3 need ~24 GB of VRAM, 40-80 GB preferred
+#                       — every default entry meets it; keep it so when overriding.
+#   GPU_NODE_MIN_INET_DOWN  minimum offer download bandwidth, Mbit/s (default:
+#                       2000; 0 disables). A slow host cannot pull the image and
+#                       model inside the up-wait, so the rental is paid for and
+#                       torn down unused (2026-10-13: a 458 Mbit/s offer).
 #   GPU_NODE_MAX_PRICE  max dph_total in dollars/hr      (default: unset = no cap)
 #   GPU_NODE_IMAGE      docker image                     (default: vastai/pytorch)
 #   GPU_NODE_DISK_GB    instance disk, GB                (default: 80)
@@ -81,7 +90,8 @@ set -uo pipefail
 
 API_BASE="${VAST_API_BASE:-https://console.vast.ai/api/v0}"
 LABEL="${GPU_NODE_LABEL:-abm-translate}"
-GPU_NAME="${GPU_NODE_GPU:-H100 SXM}"
+GPU_NAME="${GPU_NODE_GPU:-A100 SXM4,A100 PCIE,L40S,RTX 6000Ada,H100 SXM}"
+MIN_INET_DOWN="${GPU_NODE_MIN_INET_DOWN:-2000}"
 MAX_PRICE="${GPU_NODE_MAX_PRICE:-}"
 IMAGE="${GPU_NODE_IMAGE:-vastai/pytorch}" # vllm/vllm-openai breaks Vast proxy-SSH (hard entrypoint)
 DISK_GB="${GPU_NODE_DISK_GB:-80}"
@@ -115,6 +125,8 @@ fi
 if [[ -z "${VAST_API_KEY:-}" ]]; then
     die "no Vast.ai API key: set VAST_API_KEY in the environment, or VAST_API_KEY_FILE to a file holding it"
 fi
+
+[[ "$MIN_INET_DOWN" =~ ^[0-9]+$ ]] || die "GPU_NODE_MIN_INET_DOWN must be a whole number of Mbit/s (got '${MIN_INET_DOWN}')"
 
 command -v jq >/dev/null 2>&1 || die "jq is required"
 command -v curl >/dev/null 2>&1 || die "curl is required"
@@ -163,8 +175,8 @@ our_any_instance() {
 build_search_query() {
     # Query JSON goes at the BODY TOP LEVEL of POST /bundles/ (verified live;
     # nesting it under "q" returns unfiltered results).
-    local gpu="$1" max_price="$2" limit="$3"
-    jq -n --arg gpu "$gpu" --argjson limit "$limit" '
+    local gpu="$1" max_price="$2" limit="$3" min_down="${4:-$MIN_INET_DOWN}"
+    jq -n --arg gpu "$gpu" --argjson limit "$limit" --argjson down "$min_down" '
         {
             gpu_name: {eq: $gpu},
             rentable: {eq: true},
@@ -174,11 +186,33 @@ build_search_query() {
             type: "ask",
             order: [["dph_total", "asc"]],
             limit: $limit
-        }' | if [[ -n "$max_price" ]]; then
+        } | if $down > 0 then . + {inet_down: {gte: $down}} else . end' | if [[ -n "$max_price" ]]; then
         jq --argjson p "$max_price" '. + {dph_total: {lte: $p}}'
     else
         cat
     fi
+}
+
+# search_offers GPU_LIST MAX_PRICE LIMIT MIN_DOWN
+# Walk the comma-separated GPU preference list in order; print the offers
+# response (JSON) of the first name that has any, or the last empty response.
+# Sets SEARCH_GPU_USED to that name.
+SEARCH_GPU_USED=""
+search_offers() {
+    local list="$1" max_price="$2" limit="$3" min_down="$4" name query resp="" n
+    local -a names
+    IFS=',' read -r -a names <<<"$list"
+    for name in "${names[@]}"; do
+        name="$(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' <<<"$name")"
+        [[ -n "$name" ]] || continue
+        query="$(build_search_query "$name" "$max_price" "$limit" "$min_down")"
+        resp="$(vast_curl POST "/bundles/" "$query")" || return 1
+        SEARCH_GPU_USED="$name"
+        n="$(jq '.offers | length' <<<"$resp")"
+        [[ "$n" -gt 0 ]] && break
+    done
+    [[ -n "$resp" ]] || resp='{"offers":[]}'
+    printf '%s\n' "$resp"
 }
 
 # On-node dead-man switch (empty when GPU_NODE_MAX_LIFETIME is 0/unset).
@@ -299,7 +333,7 @@ require_live_instance() {
 # --- subcommands ------------------------------------------------------------
 
 cmd_search() {
-    local gpu="$GPU_NAME" max_price="$MAX_PRICE" limit=10
+    local gpu="$GPU_NAME" max_price="$MAX_PRICE" limit=10 min_down="$MIN_INET_DOWN"
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --gpu)
@@ -314,12 +348,16 @@ cmd_search() {
                 limit="$2"
                 shift 2
                 ;;
+            --min-down)
+                min_down="$2"
+                shift 2
+                ;;
             *) die "search: unknown option '$1'" ;;
         esac
     done
-    local query resp
-    query="$(build_search_query "$gpu" "$max_price" "$limit")"
-    resp="$(vast_curl POST "/bundles/" "$query")" || die "offer search failed"
+    [[ "$min_down" =~ ^[0-9]+$ ]] || die "search: --min-down must be a whole number of Mbit/s"
+    local resp
+    resp="$(search_offers "$gpu" "$max_price" "$limit" "$min_down")" || die "offer search failed"
     printf '%-12s %-12s %-16s %-14s %s\n' "OFFER_ID" "PRICE(\$/hr)" "DOWN(Mbit/s)" "RELIABILITY" "GPU"
     jq -r '.offers[]? |
         [.id, (.dph_total * 1000 | round / 1000), (.inet_down | round),
@@ -327,7 +365,8 @@ cmd_search() {
         | awk -F'\t' '{ printf "%-12s %-12s %-16s %-14s %s\n", $1, $2, $3, $4, $5 }'
     local n
     n="$(jq '.offers | length' <<<"$resp")"
-    [[ "$n" -gt 0 ]] || info "no verified rentable offers matched (gpu='${gpu}'${max_price:+, max ${max_price} \$/hr})"
+    [[ "$n" -gt 0 ]] || info "no verified rentable offers matched (gpu='${gpu}', >= ${min_down} Mbit/s down${max_price:+, max ${max_price} \$/hr})"
+    [[ "$n" -gt 0 ]] && info "offers above are for '${SEARCH_GPU_USED}' (first of the preference list with a qualifying offer)"
 }
 
 cmd_up() {
@@ -356,11 +395,12 @@ cmd_up() {
     fi
 
     if [[ -z "$offer_id" ]]; then
-        info "selecting best offer (gpu='${GPU_NAME}'${MAX_PRICE:+, max ${MAX_PRICE} \$/hr})..."
-        local query
-        query="$(build_search_query "$GPU_NAME" "$MAX_PRICE" 1)"
-        offer_id="$(vast_curl POST "/bundles/" "$query" | jq -r '.offers[0].id // empty')"
-        [[ -n "$offer_id" ]] || die "no matching offer found"
+        info "selecting best offer (gpu='${GPU_NAME}', >= ${MIN_INET_DOWN} Mbit/s down${MAX_PRICE:+, max ${MAX_PRICE} \$/hr})..."
+        local resp
+        resp="$(search_offers "$GPU_NAME" "$MAX_PRICE" 1 "$MIN_INET_DOWN")" || die "offer search failed"
+        offer_id="$(jq -r '.offers[0].id // empty' <<<"$resp")"
+        [[ -n "$offer_id" ]] || die "no matching offer found (gpu='${GPU_NAME}', >= ${MIN_INET_DOWN} Mbit/s down — lower GPU_NODE_MIN_INET_DOWN or widen GPU_NODE_GPU)"
+        info "offer ${offer_id} (${SEARCH_GPU_USED})"
     fi
 
     local body
@@ -636,8 +676,9 @@ usage() {
     cat <<EOF
 Usage: $0 <subcommand> [options]
 
-  search [--gpu NAME] [--max-price N] [--limit N]
-                      List cheapest verified rentable 1-GPU offers
+  search [--gpu LIST] [--max-price N] [--limit N] [--min-down MBIT]
+                      List cheapest verified rentable 1-GPU offers (first GPU of
+                      the preference list with an offer >= the bandwidth floor)
   up [--offer ID] [--dry-run]
                       Create instance (best or given offer), bootstrap vLLM +
                       whisper; refuses if a '${LABEL}' instance already exists

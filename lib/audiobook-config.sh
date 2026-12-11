@@ -280,7 +280,7 @@ _load_config_file "${HOME:-}/.config/audiobooks/audiobooks.conf"
 # Scheduled translation drain (scripts/translation-drain.sh, run by
 # audiobook-translation-drain.timer — ships disabled). Each run that finds
 # pending translation_queue rows rents a Vast.ai GPU node and destroys it.
-: "${AUDIOBOOKS_DRAIN_BUDGET_USD:=10}"             # spend cap per run (gpu-budget-guard.sh --cap)
+: "${AUDIOBOOKS_DRAIN_BUDGET_USD:=25}"             # spend cap per run (gpu-budget-guard.sh --cap)
 : "${AUDIOBOOKS_DRAIN_MONTHLY_BUDGET_USD:=100}"    # ceiling per calendar month, local time
 : "${AUDIOBOOKS_DRAIN_MIN_RUN_USD:=1}"             # do not rent when less than this is left
 : "${AUDIOBOOKS_DRAIN_MAX_MINUTES:=240}"           # wall-clock limit, GPU subtitle batch

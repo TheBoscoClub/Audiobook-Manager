@@ -156,6 +156,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The warmth probe now probes the GPU node actually in use** — `gpu_health` checked only the decommissioned RunPod
+  account, so it always answered cold and the sampler always fired at its worst-case segment; it now also asks the
+  whisper-gpu service at `AUDIOBOOKS_WHISPER_GPU_URL` / `_HOST` (the tunnel to the rented node) and reports warm only
+  while that answers (bd `Audiobook-Manager-hu8`)
+- **`gpu-node.sh` no longer rents a host too slow to finish loading** — offers below `GPU_NODE_MIN_INET_DOWN` (default
+  2000 Mbit/s, `0` disables; `search --min-down` for one search) are skipped, and `GPU_NODE_GPU` is now a preference
+  list tried in order (default `A100 SXM4,A100 PCIE,L40S,RTX 6000Ada,H100 SXM`; the old single default, H100 SXM, had
+  no offers); the per-run drain cap (`AUDIOBOOKS_DRAIN_BUDGET_USD`, drain, reaper and config library) now defaults to
+  25 dollars, so the price ceiling clears typical A100/L40S/H100 rates (bd `Audiobook-Manager-535`)
+- **The drain reaper no longer fails every 10 minutes on a host that never uses the drain** — when the derive-secrets
+  drop-in pointed at a key file that was never written, the reaper died with "not readable"; it now logs
+  "no Vast.ai credential and no drain configured" and exits 0, and the drop-in's `derive-service-secret` step
+  tolerates a store without `VAST_API_KEY` (`ExecStartPre=-+`). A host with the drain configured (enabled timer,
+  ledger or live marker) still fails closed (bd `Audiobook-Manager-xjr`)
 - **Podcast series typed as shows are no longer downloaded** — Audible types some series `Show`, delivered as
   `Periodical`; the podcast filter tested only `Podcast`, so they passed and sat in the retry state (bd
   `Audiobook-Manager-b0my.8`)

@@ -1245,8 +1245,9 @@ _STT_WARMTH_TTL_SEC = 60
 def _probe_stt_warmth() -> tuple[bool, int, list[dict]]:
     """Query every configured STT provider's streaming /health endpoint.
 
-    Iterates the known provider families (RunPod serverless today) — each
-    reports the RunPod-compatible ``{"workers": {"ready": N, ...}}`` shape.
+    Iterates the known provider families: the live whisper-gpu endpoint
+    (the tunnel to the rented node; reachable and healthy counts as one ready
+    worker) and legacy RunPod serverless (``{"workers": {"ready": N, ...}}``).
     Returns ``(is_cold, total_ready_workers, per_provider_list)``.
 
     - ``is_cold`` is True iff every configured provider has 0 ready workers

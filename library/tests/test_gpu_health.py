@@ -33,6 +33,9 @@ from library.localization.gpu_health import (
 PROVIDER_ENV_KEYS = (
     "AUDIOBOOKS_RUNPOD_API_KEY",
     "AUDIOBOOKS_RUNPOD_STREAMING_WHISPER_ENDPOINT",
+    "AUDIOBOOKS_WHISPER_GPU_HOST",
+    "AUDIOBOOKS_WHISPER_GPU_PORT",
+    "AUDIOBOOKS_WHISPER_GPU_URL",
 )
 
 
@@ -167,3 +170,75 @@ def test_aggregate_pessimistic_when_all_zero(monkeypatch):
 # ─── Use of io kept for future stream-shaped responses ────────────────────
 _io: types.ModuleType = io  # prevent unused-import lint if a future test needs BytesIO bodies
 _os: types.ModuleType = os  # available for environ probing in future scenarios
+
+
+# ─── Local GPU whisper (Vast.ai node behind the tunnel) — bd hu8 ─────────
+
+LOCAL_ENV_KEYS = (
+    "AUDIOBOOKS_WHISPER_GPU_HOST",
+    "AUDIOBOOKS_WHISPER_GPU_PORT",
+    "AUDIOBOOKS_WHISPER_GPU_URL",
+)
+
+
+class _FakeHealth:
+    def __init__(self, ok=True, body=None):
+        self.ok = ok
+        self._body = {"status": "ok"} if body is None else body
+
+    def json(self):
+        return self._body
+
+
+@pytest.fixture
+def _local_env(monkeypatch):
+    for key in LOCAL_ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("AUDIOBOOKS_WHISPER_GPU_HOST", "127.0.0.1")
+    monkeypatch.setenv("AUDIOBOOKS_WHISPER_GPU_PORT", "8765")
+
+
+def test_local_gpu_reachable_reports_warm(_local_env):
+    """The live path: a reachable whisper-gpu service answers /health ok."""
+    with patch("requests.get", return_value=_FakeHealth()) as get:
+        result = probe_all_streaming_providers()
+    assert [p["name"] for p in result["providers"]] == ["local-gpu-whisper"]
+    assert result["providers"][0]["ready"] == 1
+    assert result["any_healthy"] is True
+    assert get.call_args.args[0] == "http://127.0.0.1:8765/health"
+
+
+def test_local_gpu_unreachable_reports_cold(_local_env):
+    import requests
+
+    with patch("requests.get", side_effect=requests.ConnectionError("refused")):
+        result = probe_all_streaming_providers()
+    assert [p["name"] for p in result["providers"]] == ["local-gpu-whisper"]
+    assert result["providers"][0]["ready"] == 0
+    assert result["any_healthy"] is False
+
+
+def test_local_gpu_unconfigured_is_absent():
+    with patch("requests.get") as get:
+        result = probe_all_streaming_providers()
+    assert result == {"providers": [], "any_healthy": False}
+    get.assert_not_called()
+
+
+def test_local_gpu_url_override_and_no_endpoint_leak(monkeypatch):
+    for key in LOCAL_ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("AUDIOBOOKS_WHISPER_GPU_URL", "https://gpu.example.org:9443/")
+    with patch("requests.get", return_value=_FakeHealth()) as get:
+        result = probe_all_streaming_providers()
+    assert get.call_args.args[0] == "https://gpu.example.org:9443/health"
+    assert result["providers"][0]["endpoint_id"] == "https://gpu.example.org:9443"
+
+
+def test_local_gpu_misconfigured_url_is_cold_not_crash(monkeypatch):
+    for key in LOCAL_ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("AUDIOBOOKS_WHISPER_GPU_URL", "ftp://bad.example.org")
+    result = probe_all_streaming_providers()
+    assert result["providers"][0]["ready"] == 0
+    assert result["any_healthy"] is False
