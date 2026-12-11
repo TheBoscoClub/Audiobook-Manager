@@ -639,6 +639,29 @@ class TestCmdInfo:
     @patch("auth.cli.SessionRepository")
     @patch("auth.cli.UserRepository")
     @patch("auth.cli.get_db")
+    def test_info_strips_control_characters_from_session_fields(
+        self, mock_get_db, mock_user_cls, mock_sess_cls, capsys
+    ):
+        # Review of 6mhy: sessions now store the browser's User-Agent, which any
+        # user who logs in controls; terminal escapes must not reach the admin.
+        mock_get_db.return_value = MagicMock()
+        user_repo = MagicMock()
+        user_repo.get_by_username.return_value = _make_user()
+        mock_user_cls.return_value = user_repo
+        session = _make_session()
+        session.user_agent = "Evil\x1b]0;pwned\x07\x1b[2JUA"
+        sess_repo = MagicMock()
+        sess_repo.list_by_user_id.return_value = [session]
+        mock_sess_cls.return_value = sess_repo
+
+        assert cmd_info(_make_args(username="testuser")) == 0
+        out = capsys.readouterr().out
+        assert "\x1b" not in out and "\x07" not in out
+        assert "Evil" in out and "UA" in out
+
+    @patch("auth.cli.SessionRepository")
+    @patch("auth.cli.UserRepository")
+    @patch("auth.cli.get_db")
     def test_info_with_session(self, mock_get_db, mock_user_cls, mock_sess_cls, capsys):
         db = MagicMock()
         mock_get_db.return_value = db

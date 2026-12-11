@@ -310,6 +310,11 @@ def _print_user_details(user) -> None:
     print(f"  Last login: {_format_timestamp(user.last_login, 'Never')}")
 
 
+def _printable(value) -> str:
+    """Drop control characters: a stored User-Agent is browser-supplied text."""
+    return "".join(ch for ch in str(value) if ch.isprintable())
+
+
 def _print_session_details(sessions) -> None:
     """Print the user's sessions (most recent first), or 'No active session.'."""
     print()
@@ -320,8 +325,8 @@ def _print_session_details(sessions) -> None:
     for session in sessions:
         print(f"  - Created: {_format_timestamp(session.created_at)}")
         print(f"    Last seen: {_format_timestamp(session.last_seen)}")
-        print(f"    User agent: {session.user_agent or 'Unknown'}")
-        print(f"    IP address: {session.ip_address or 'Unknown'}")
+        print(f"    User agent: {_printable(session.user_agent or 'Unknown')}")
+        print(f"    IP address: {_printable(session.ip_address or 'Unknown')}")
 
 
 def cmd_info(args) -> int:
