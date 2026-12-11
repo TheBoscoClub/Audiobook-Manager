@@ -26,6 +26,9 @@
 #   UNIT_DIR       — where the unit files are; default: the manifest's SYSTEM_UNIT_DIR on a
 #                    system install, SYSTEMD_DIR on a user install
 #   BIN_DIR        — /usr/local/bin or ~/.local/bin
+#   CADDY_DIR      — Caddy static dir (system installs); empty skips the stale
+#                    upgrade-status.json check
+#   CADDY_STATUS_STALE_MIN — minutes before that file counts as stale (default 60)
 
 # shellcheck disable=SC2154  # vars come from caller environment
 
@@ -618,6 +621,35 @@ _reconcile_pycache() {
 }
 
 # ---------------------------------------------------------------------------
+# Step 9b — stale Caddy upgrade-status mirror (bd Audiobook-Manager-42i)
+#
+# The upgrade helper mirrors its status to <caddy dir>/upgrade-status.json and
+# Caddy serves the upgrade page while that file exists. Helpers before 8.7.1
+# could leave it behind, so every later outage showed "Upgrading". Remove the
+# helper's file (it carries "running" and "stage") when it is older than
+# CADDY_STATUS_STALE_MIN minutes and the helper service is not running. A live
+# helper keeps it; a file that is not the helper's is never touched.
+# CADDY_DIR is passed by system installs only; empty = no Caddy, skip.
+# ---------------------------------------------------------------------------
+_reconcile_stale_caddy_status() {
+    local dir="${CADDY_DIR:-}"
+    [[ -n "$dir" && "$dir" =~ ^/[A-Za-z0-9._/-]+$ ]] || return 0
+    local status="${dir}/upgrade-status.json"
+    [[ -f "$status" ]] || return 0
+    grep -q '"running"' "$status" 2>/dev/null && grep -q '"stage"' "$status" 2>/dev/null || return 0
+    local stale_min="${CADDY_STATUS_STALE_MIN:-60}"
+    [[ -n "$(find "$status" -maxdepth 0 -mmin "+${stale_min}" 2>/dev/null)" ]] || return 0
+    if command -v systemctl >/dev/null 2>&1 &&
+        systemctl is-active --quiet audiobook-upgrade-helper.service 2>/dev/null; then
+        return 0
+    fi
+    _issue "stale upgrade status mirror: $status (older than ${stale_min} min, no upgrade helper running)"
+    if _should_act; then
+        $USE_SUDO rm -f "${status:?}" 2>/dev/null && _fix "removed stale upgrade status $status"
+    fi
+}
+
+# ---------------------------------------------------------------------------
 # Step 10 — report
 # ---------------------------------------------------------------------------
 _reconcile_report() {
@@ -658,6 +690,7 @@ reconcile_filesystem() {
     _reconcile_state_dir_mismatch
     _reconcile_optional_credentials
     _reconcile_pycache
+    _reconcile_stale_caddy_status
     _reconcile_report
 }
 

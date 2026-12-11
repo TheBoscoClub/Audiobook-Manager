@@ -3034,6 +3034,8 @@ do_upgrade() {
         local recon_systemd="$SYSTEM_UNIT_LEGACY_DIR"
         local recon_units="$SYSTEM_UNIT_DIR"
         local recon_bin="/usr/local/bin"
+        local recon_caddy
+        recon_caddy=$(_resolve_caddy_dir "${recon_config}/audiobooks.conf")
         if [[ "$target" != "/opt/audiobooks" && "$target" != "/usr/local/lib/audiobooks" ]]; then
             # User install
             recon_state="${HOME}/.local/state/audiobooks"
@@ -3042,6 +3044,7 @@ do_upgrade() {
             recon_systemd="${HOME}/.config/systemd/user"
             recon_units="$recon_systemd"
             recon_bin="${HOME}/.local/bin"
+            recon_caddy="" # no Caddy on a user install
         fi
         PROJECT_DIR="$project" \
             LIB_DIR="$recon_lib_dir" \
@@ -3053,6 +3056,7 @@ do_upgrade() {
             SYSTEMD_DIR="$recon_systemd" \
             UNIT_DIR="$recon_units" \
             BIN_DIR="$recon_bin" \
+            CADDY_DIR="$recon_caddy" \
             RECONCILE_MODE="${RECONCILE_MODE:-enforce}" \
             DRY_RUN="$DRY_RUN" \
             bash "${project}/scripts/reconcile-filesystem.sh" || true

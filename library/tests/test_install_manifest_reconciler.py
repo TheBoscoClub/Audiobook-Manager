@@ -455,3 +455,80 @@ def test_a_unit_in_neither_directory_is_reported_missing(tmp_path):
 
     assert "missing systemd unit" in result.stdout
     assert "audiobook-api.service" in result.stdout
+
+
+# ---------------------------------------------------------------------------
+# Stale Caddy upgrade-status mirror (bd Audiobook-Manager-42i)
+#
+# A helper from before 8.7.1 could leave <caddy dir>/upgrade-status.json behind;
+# Caddy treats the file as "an upgrade is running", so every later outage showed
+# the upgrade page instead of the unavailable page. The reconciler (end of every
+# install and upgrade) removes the helper's file once it is old and no helper runs.
+# ---------------------------------------------------------------------------
+
+_HELPER_JSON = '{"running": true, "stage": "Installing", "message": "x"}\n'
+
+
+def _caddy_fixture(tmp_path: Path, *, age_s: int, body: str = _HELPER_JSON, helper_active: bool):
+    fx = _make_fixture(tmp_path)
+    caddy = tmp_path / "caddy"
+    caddy.mkdir()
+    status = caddy / "upgrade-status.json"
+    status.write_text(body)
+    old = status.stat().st_mtime - age_s
+    os.utime(status, (old, old))
+    stub_dir = tmp_path / "stubbin"
+    stub_dir.mkdir()
+    stub = stub_dir / "systemctl"
+    # A stub that never calls systemctl itself: 0 = active, 3 = inactive.
+    stub.write_text(f"#!/bin/bash\nexit {0 if helper_active else 3}\n")
+    stub.chmod(0o755)
+    return fx, status, f"{stub_dir}:{os.environ['PATH']}"
+
+
+def _run_caddy(tmp_path, fx, path_env, mode="enforce", caddy_dir=None):
+    env = _env_from_fixture(fx, mode=mode)
+    env["CADDY_DIR"] = str(tmp_path / "caddy") if caddy_dir is None else caddy_dir
+    env["PATH"] = path_env
+    return _run_reconciler(env)
+
+
+def test_stale_caddy_status_removed_when_old_and_no_helper(tmp_path):
+    fx, status, path_env = _caddy_fixture(tmp_path, age_s=2 * 3600, helper_active=False)
+    r = _run_caddy(tmp_path, fx, path_env)
+    assert r.returncode == 0, r.stderr
+    assert not status.exists(), r.stdout
+    assert "stale upgrade status" in r.stdout
+
+
+def test_fresh_caddy_status_kept(tmp_path):
+    fx, status, path_env = _caddy_fixture(tmp_path, age_s=300, helper_active=False)
+    _run_caddy(tmp_path, fx, path_env)
+    assert status.exists()
+
+
+def test_old_caddy_status_kept_while_helper_runs(tmp_path):
+    fx, status, path_env = _caddy_fixture(tmp_path, age_s=2 * 3600, helper_active=True)
+    _run_caddy(tmp_path, fx, path_env)
+    assert status.exists()
+
+
+def test_foreign_caddy_status_file_kept(tmp_path):
+    fx, status, path_env = _caddy_fixture(
+        tmp_path, age_s=2 * 3600, body='{"other": 1}\n', helper_active=False
+    )
+    _run_caddy(tmp_path, fx, path_env)
+    assert status.exists()
+
+
+def test_stale_caddy_status_only_reported_in_report_mode(tmp_path):
+    fx, status, path_env = _caddy_fixture(tmp_path, age_s=2 * 3600, helper_active=False)
+    r = _run_caddy(tmp_path, fx, path_env, mode="report")
+    assert status.exists()
+    assert "stale upgrade status" in r.stdout
+
+
+def test_no_caddy_dir_leaves_status_alone(tmp_path):
+    fx, status, path_env = _caddy_fixture(tmp_path, age_s=2 * 3600, helper_active=False)
+    _run_caddy(tmp_path, fx, path_env, caddy_dir="")
+    assert status.exists()

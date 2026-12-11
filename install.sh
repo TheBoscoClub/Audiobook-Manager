@@ -2320,6 +2320,13 @@ EOF
     # are explicitly marked obsolete in the manifest. Override with
     # RECONCILE_MODE=report to audit without mutating.
     local _conf_file="${CONFIG_DIR}/audiobooks.conf"
+    # Caddy dir, resolved like the Caddy step above (env, config, /etc/caddy):
+    # the reconciler clears a stale upgrade-status.json there (bd 42i).
+    local _recon_caddy="${AUDIOBOOKS_CADDY_DIR:-}"
+    if [[ -z "$_recon_caddy" && -f "$_conf_file" ]]; then
+        _recon_caddy=$(grep -oP '^AUDIOBOOKS_CADDY_DIR="?\K[^"]*' "$_conf_file" 2>/dev/null | head -1)
+    fi
+    [[ "$_recon_caddy" =~ ^/[A-Za-z0-9._/-]+$ ]] || _recon_caddy="/etc/caddy"
     PROJECT_DIR="$SCRIPT_DIR" \
         LIB_DIR="$APP_DIR" \
         STATE_DIR="/var/lib/audiobooks" \
@@ -2330,6 +2337,7 @@ EOF
         SYSTEMD_DIR="$SYSTEMD_DIR" \
         UNIT_DIR="$UNIT_DIR" \
         BIN_DIR="/usr/local/bin" \
+        CADDY_DIR="$_recon_caddy" \
         RECONCILE_MODE="${RECONCILE_MODE:-enforce}" \
         bash "${SCRIPT_DIR}/scripts/reconcile-filesystem.sh" || true
 
