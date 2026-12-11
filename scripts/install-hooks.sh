@@ -77,6 +77,16 @@ if [[ -d "$HOOKS_SOURCE/lib" ]]; then
     done
 fi
 
+# Blank lines held back and replaced by exactly one in front of the BEADS
+# INTEGRATION block, the layout this installer writes.
+_norm_block_gap() {
+    awk '
+        /^[[:space:]]*$/ { held = held $0 "\n"; next }
+        /^# --- BEGIN BEADS INTEGRATION/ { printf "\n"; held = ""; print; next }
+        { printf "%s", held; held = ""; print }
+        END { printf "%s", held }'
+}
+
 # Install each hook
 installed=0
 for hook in "$HOOKS_SOURCE"/*; do
@@ -115,7 +125,10 @@ for hook in "$HOOKS_SOURCE"/*; do
         fi
 
         if [[ -f "$dest" ]]; then
-            if cmp -s "$candidate" "$dest"; then
+            # beads-fixup.sh strips and re-appends the block on each run and
+            # leaves one more blank line before it every time: blank lines
+            # before the block are not a difference (bd Audiobook-Manager-9ydf).
+            if cmp -s <(_norm_block_gap <"$candidate") <(_norm_block_gap <"$dest"); then
                 echo -e "  ${GREEN}✓${NC} $hook_name (already installed)"
             else
                 echo -e "  ${YELLOW}!${NC} $hook_name exists but differs - backing up and replacing"

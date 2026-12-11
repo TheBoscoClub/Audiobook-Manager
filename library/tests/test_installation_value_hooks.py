@@ -851,3 +851,25 @@ def test_installer_refuses_unbalanced_markers_before_changing_anything(installer
     assert {p.name: p.read_text() for p in hooks.iterdir() if p.is_file()} == before
     assert not (hooks / "pre-commit").exists()
     assert not (hooks / "lib").exists()
+
+
+@pytest.mark.parametrize("blanks", [0, 2, 3], ids=["none", "two", "three"])
+def test_installer_leaves_a_fixup_layout_hook_alone(installer_repo: Path, blanks: int):
+    """
+    beads-fixup.sh strips and re-appends the beads block on every run, and each
+    run leaves one more blank line before it than the last. A hook that differs
+    from the installer's own output only in the blank lines before the block is
+    already installed: no rewrite, no .backup copy (bd Audiobook-Manager-9ydf).
+    """
+    assert _run_installer(installer_repo).returncode == 0
+    hooks = installer_repo / ".git/hooks"
+    text = (hooks / "pre-push").read_text()
+    head, marker, tail = text.partition("# --- BEGIN BEADS INTEGRATION")
+    assert marker, "pre-push lost its beads block"
+    (hooks / "pre-push").write_text(head.rstrip("\n") + "\n" + "\n" * blanks + marker + tail)
+    snapshot = {p.name: p.read_text() for p in hooks.iterdir() if p.is_file()}
+    second = _run_installer(installer_repo)
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert "pre-push (already installed)" in second.stdout, second.stdout
+    assert {p.name for p in hooks.iterdir()} == set(snapshot) | {"lib"}, "a backup copy was written"
+    assert {p.name: p.read_text() for p in hooks.iterdir() if p.is_file()} == snapshot

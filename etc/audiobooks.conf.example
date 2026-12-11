@@ -246,7 +246,10 @@ AUDIOBOOKS_DEV_MODE = "false"
 # host's canonical credential store into /run/audiobooks at every service
 # start, so it cannot drift from a rotation. install.sh/upgrade.sh install the
 # drop-in systemd/audiobook-api-derive-secrets.conf.example automatically when
-# /usr/bin/derive-service-secret exists; then point:
+# /usr/bin/derive-service-secret exists AND this key names the store entry
+# holding the token (unset: no drop-in is written, an installed one is left
+# alone); then point the file pointer at the /run path:
+# CLOUDFLARE_PURGE_TOKEN_STORE_VAR="<your-store-entry-name>"
 # CLOUDFLARE_PURGE_TOKEN_FILE="/run/audiobooks/cloudflare-purge-token"
 #
 # Fallback (no derive-service-secret): a 0600 audiobooks-owned file under

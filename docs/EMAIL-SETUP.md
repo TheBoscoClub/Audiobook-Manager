@@ -218,14 +218,15 @@ The same pointer pattern works for `AUDIOBOOKS_RUNPOD_API_KEY_FILE` and `AUTH_KE
 
 The canonical store for a credential is wherever the operator actually manages it. Any copy on the application host — `/etc/audiobooks/smtp-pass` included — is exactly that: a copy. When the key is rotated in the canonical store, the copy keeps serving the dead credential, and nothing reports the drift until mail stops.
 
-If the host has the operator tool `/usr/bin/derive-service-secret` (its canonical source lives **outside this project**; this project only consumes it), `install.sh` / `upgrade.sh` install a systemd drop-in at `/etc/systemd/system/audiobook-api.service.d/derive-secrets.conf` from the template `systemd/audiobook-api-derive-secrets.conf.example`. On hosts without the tool the drop-in is skipped with an informative message and nothing else changes.
+If the host has the operator tool `/usr/bin/derive-service-secret` (its canonical source lives **outside this project**; this project only consumes it), `install.sh` / `upgrade.sh` render a systemd drop-in at `/etc/systemd/system/audiobook-api.service.d/derive-secrets.conf` from the template `systemd/audiobook-api-derive-secrets.conf.example`. The template does not know the name of your store entry: set `CLOUDFLARE_PURGE_TOKEN_STORE_VAR` to it in `/etc/audiobooks/audiobooks.conf` (or in the environment of the installer). While the key is unset, no drop-in is written and one installed earlier is left as it is. On hosts without the tool the drop-in is skipped with an informative message and nothing else changes.
 
 With the drop-in active, at every service start `derive-service-secret` runs as root from `ExecStartPre=+`, reads one named variable from the operator's canonical credential store, and writes it to `/run/audiobooks/<name>` as a `0400 audiobooks:audiobooks` file. Because `RuntimeDirectory=audiobooks` makes systemd wipe and recreate `/run/audiobooks` on every start, the secret is re-derived each time and drift is structurally impossible. The tool fails closed — the service does not start if the named variable is missing or empty.
 
 **No SMTP secret is derived by default**, because the default mail path has no SMTP secret. The drop-in ships with one derive line, for the Cloudflare cache-purge token:
 
 ```bash
-# In /etc/audiobooks/audiobooks.conf, repoint the pointer at the /run path:
+# In /etc/audiobooks/audiobooks.conf: the store entry to derive, and the pointer at the /run path:
+CLOUDFLARE_PURGE_TOKEN_STORE_VAR="<your-store-entry-name>"
 CLOUDFLARE_PURGE_TOKEN_FILE="/run/audiobooks/cloudflare-purge-token"
 ```
 

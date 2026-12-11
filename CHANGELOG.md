@@ -156,6 +156,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **CDN purge says when it could not read the config** — with `CF_ZONE_ID` and `CLOUDFLARE_PURGE_TOKEN_FILE` in the
+  environment and an unreadable `audiobooks.conf`, the purge used the file token without a word although an inline
+  token in the config outranks it; it now names the unreadable config; the "no repeated sudo calls after a failed
+  read" guarantee has a test (bd `Audiobook-Manager-3q1e`)
+- **The API's derive-secrets drop-in carries no host's store entry name** — the template holds a placeholder rendered
+  from `CLOUDFLARE_PURGE_TOKEN_STORE_VAR` (environment or `audiobooks.conf`); unset writes nothing and leaves an
+  installed drop-in alone, so an existing host keeps working until its config names the entry (bd
+  `Audiobook-Manager-1c32`)
+- **`install-hooks.sh` no longer rewrites hooks after a beads fixup** — blank lines before the beads block, which
+  `beads-fixup.sh` adds on every run, no longer count as a difference: "already installed", no `.backup` copy (bd
+  `Audiobook-Manager-9ydf`)
 - **Podcast series typed as shows are no longer downloaded** — Audible types some series `Show`, delivered as
   `Periodical`; the podcast filter tested only `Podcast`, so they passed and sat in the retry state (bd
   `Audiobook-Manager-b0my.8`)
