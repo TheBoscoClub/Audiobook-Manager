@@ -172,7 +172,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   up to `SMOKE_HEALTH_WAIT_SECS` seconds (default 60) for `/api/system/health` instead of asking once, and the
   release gate and the probe's schema check wait `SQLITE_BUSY_TIMEOUT_MS` (default 15000) for a database lock and
   report a database they cannot read as unreadable instead of listing its columns and tables as missing
-  (bd `Audiobook-Manager-b0my.2`)
+  (bd `Audiobook-Manager-b0my.2`). The cause seen on a fresh test install: `install.sh` started the services before
+  normalizing the tree's permissions, so the API failed to enter its working directory, hit its start limit and
+  stayed failed; permissions are now normalized first, as `upgrade.sh` already did
 - **Reimporting the database keeps every book's id** — `import_to_db.py` (the Utilities page's *Reimport* and
   `audiobook-import`) deleted every book and re-inserted it under a new id, cutting it off from its subtitles,
   translations, sampler and streaming rows and from users' positions and history in the auth database; it now

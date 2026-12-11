@@ -1961,6 +1961,12 @@ EOF
     fi
 
     # Install systemd services
+    # Normalize the tree's ownership and permissions BEFORE any service
+    # starts: a service whose WorkingDirectory it cannot enter fails at CHDIR,
+    # hits its start limit and stays failed (bd Audiobook-Manager-b0my.2).
+    # Nothing below writes into APP_DIR.
+    verify_installation_permissions "system"
+
     if [[ "$INSTALL_SERVICES" == "true" ]]; then
         echo -e "${BLUE}Installing systemd services...${NC}"
 
@@ -2338,9 +2344,6 @@ EOF
     echo "  audiobook-help            - Quick reference guide"
     echo ""
     echo "Access the library at: https://localhost:${WEB_PORT}"
-
-    # Verify permissions after installation
-    verify_installation_permissions "system"
 
     # Reconcile filesystem against install manifest. Enforce by default — the
     # acted-on items (PHANTOM_PATHS, legacy config keys, stale __pycache__)

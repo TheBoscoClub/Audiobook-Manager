@@ -472,3 +472,16 @@ def test_install_enable_loop_names_real_unit_files():
     names = loop.group(1).split()
     missing = [n for n in names if not (REPO / "systemd" / n).is_file()]
     assert missing == [], missing
+
+
+def test_system_install_normalizes_permissions_before_starting_services():
+    """bd Audiobook-Manager-b0my.2 (VM run 2026-12-11): services started before
+    the tree's permissions were normalized; the API failed at CHDIR into
+    /opt/audiobooks/library/backend, hit its start limit, and the probe then
+    found it unreachable."""
+    text = (REPO / "install.sh").read_text()
+    body = text[text.index("do_system_install() {") :]
+    body = body[: body.index("\ndo_system_uninstall() {")]
+    perms = body.index('verify_installation_permissions "system"')
+    start = body.index("sudo systemctl start audiobook.target")
+    assert perms < start
