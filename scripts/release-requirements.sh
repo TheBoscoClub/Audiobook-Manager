@@ -168,27 +168,49 @@ validate_release_requirements() {
     done
 
     # ─── DB columns ───
+    # Each query waits SQLITE_BUSY_TIMEOUT_MS for a lock (a service starting
+    # beside the installer may hold one), and a query that errors makes the
+    # database "could not be read", never "column missing": stderr used to go
+    # to /dev/null, so a locked database read as missing columns on fresh
+    # installs (bd Audiobook-Manager-b0my.2).
     local missing_tables=()
+    local db_unreadable=""
     if [[ -n "$db_path" ]] && [[ -f "$db_path" ]]; then
         local _sqlite_cmd="sqlite3"
         if [[ -n "$use_sudo" ]]; then
             _sqlite_cmd="sudo -u audiobooks sqlite3"
         fi
+        local _busy_ms="${SQLITE_BUSY_TIMEOUT_MS:-15000}"
+        [[ "$_busy_ms" =~ ^[0-9]+$ ]] || _busy_ms=15000
+        local _out _rc
         for entry in "${REQUIRED_DB_COLUMNS[@]}"; do
             local table="${entry%%.*}"
             local column="${entry##*.}"
             # Verify column exists via PRAGMA.
-            if ! $_sqlite_cmd "$db_path" "PRAGMA table_info(${table});" 2>/dev/null \
-                | awk -F'|' '{print $2}' | grep -qx "$column"; then
+            _rc=0
+            _out=$($_sqlite_cmd -cmd ".timeout ${_busy_ms}" "$db_path" "PRAGMA table_info(${table});" 2>&1) || _rc=$?
+            if [[ "$_rc" -ne 0 ]]; then
+                db_unreadable="${_out%%$'\n'*}"
+                hard_fail=1
+                break
+            fi
+            if ! awk -F'|' '{print $2}' <<<"$_out" | grep -qx "$column"; then
                 missing_columns+=("$entry")
                 hard_fail=1
             fi
         done
         # ─── DB tables (whole-table features) ───
         for tbl in "${REQUIRED_DB_TABLES[@]}"; do
-            if ! $_sqlite_cmd "$db_path" \
-                "SELECT name FROM sqlite_master WHERE type='table' AND name='${tbl}';" \
-                2>/dev/null | grep -qx "$tbl"; then
+            [[ -n "$db_unreadable" ]] && break
+            _rc=0
+            _out=$($_sqlite_cmd -cmd ".timeout ${_busy_ms}" "$db_path" \
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='${tbl}';" 2>&1) || _rc=$?
+            if [[ "$_rc" -ne 0 ]]; then
+                db_unreadable="${_out%%$'\n'*}"
+                hard_fail=1
+                break
+            fi
+            if ! grep -qx "$tbl" <<<"$_out"; then
                 missing_tables+=("$tbl")
                 hard_fail=1
             fi
@@ -196,6 +218,10 @@ validate_release_requirements() {
     fi
 
     # ─── Report ───
+    if [[ -n "$db_unreadable" ]]; then
+        echo -e "  ${_red}✗ The database ${db_path} could not be read: ${db_unreadable:-no error text}${_nc}"
+        echo "    Its columns and tables were not checked; re-run when no other process holds it."
+    fi
     if [[ ${#missing_keys[@]} -gt 0 ]]; then
         echo -e "  ${_red}✗ Required config keys missing:${_nc}"
         for entry in "${missing_keys[@]}"; do

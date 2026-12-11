@@ -161,6 +161,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A fresh install no longer fails its own check while the services are still starting** — the smoke probe waits
+  up to `SMOKE_HEALTH_WAIT_SECS` seconds (default 60) for `/api/system/health` instead of asking once, and the
+  release gate and the probe's schema check wait `SQLITE_BUSY_TIMEOUT_MS` (default 15000) for a database lock and
+  report a database they cannot read as unreadable instead of listing its columns and tables as missing
+  (bd `Audiobook-Manager-b0my.2`)
 - **Reimporting the database keeps every book's id** — `import_to_db.py` (the Utilities page's *Reimport* and
   `audiobook-import`) deleted every book and re-inserted it under a new id, cutting it off from its subtitles,
   translations, sampler and streaming rows and from users' positions and history in the auth database; it now

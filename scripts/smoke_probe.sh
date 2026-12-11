@@ -176,13 +176,20 @@ _probe_api() {
     local api_base="http://127.0.0.1:${api_port}"
     local expected_version="${EXPECTED_VERSION:-}"
 
-    # Health endpoint
-    local health_body
-    if ! health_body=$(curl -s --max-time 5 "${api_base}/api/system/health" 2>/dev/null); then
-        _fail "API health endpoint unreachable at ${api_base}/api/system/health"
-        return
-    fi
-    if ! echo "$health_body" | grep -q '"status"\s*:\s*"ok"'; then
+    # Health endpoint. Services were usually started moments ago, so wait up
+    # to SMOKE_HEALTH_WAIT_SECS (default 60) for the API to answer before
+    # calling it unreachable (bd Audiobook-Manager-b0my.2).
+    local health_body="" wait_secs="${SMOKE_HEALTH_WAIT_SECS:-60}" deadline
+    [[ "$wait_secs" =~ ^[0-9]+$ ]] || wait_secs=60
+    deadline=$((SECONDS + wait_secs))
+    until health_body=$(curl -s --max-time 5 "${api_base}/api/system/health" 2>/dev/null); do
+        if ((SECONDS >= deadline)); then
+            _fail "API health endpoint unreachable at ${api_base}/api/system/health (waited ${wait_secs}s)"
+            return
+        fi
+        sleep 1
+    done
+    if ! grep -q '"status"\s*:\s*"ok"' <<<"$health_body"; then
         _fail "API health returned non-ok: $health_body"
     else
         _pass "API health: ok"
@@ -225,14 +232,21 @@ _probe_db_schema() {
     # (read-only DB, no WAL, etc.) — we just degrade gracefully.
     $_sqlite_cmd "$db_path" "PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null 2>&1 || true
 
+    # Each query waits SQLITE_BUSY_TIMEOUT_MS for a lock, and a query that
+    # errors fails the probe as "could not be read", never as a missing column
+    # (bd Audiobook-Manager-b0my.2: a locked database read as missing columns).
+    local _busy_ms="${SQLITE_BUSY_TIMEOUT_MS:-15000}" _out
+    [[ "$_busy_ms" =~ ^[0-9]+$ ]] || _busy_ms=15000
     for entry in "${REQUIRED_DB_COLUMNS[@]}"; do
         local table="${entry%%.*}"
         local column="${entry##*.}"
+        if ! _out=$($_sqlite_cmd -cmd ".timeout ${_busy_ms}" "$db_path" "PRAGMA table_info(${table});" 2>&1); then
+            _fail "DB could not be read at ${db_path}: ${_out%%$'\n'*}"
+            return
+        fi
         # Trim whitespace from awk output to defend against version-dependent
         # PRAGMA formatting variations; grep -F -x for exact-string match.
-        if $_sqlite_cmd "$db_path" "PRAGMA table_info(${table});" 2>/dev/null \
-            | awk -F'|' '{gsub(/^[ \t]+|[ \t]+$/, "", $2); print $2}' \
-            | grep -Fxq "$column"; then
+        if grep -Fxq "$column" < <(awk -F'|' '{gsub(/^[ \t]+|[ \t]+$/, "", $2); print $2}' <<<"$_out"); then
             _pass "DB column: $entry"
         else
             _fail "DB column missing: $entry (data-migration did not apply)"
@@ -245,10 +259,12 @@ _probe_db_schema() {
     if declare -p REQUIRED_DB_TABLES >/dev/null 2>&1 \
         && [[ ${#REQUIRED_DB_TABLES[@]} -gt 0 ]]; then
         for tbl in "${REQUIRED_DB_TABLES[@]}"; do
-            if $_sqlite_cmd "$db_path" \
-                "SELECT name FROM sqlite_master WHERE type='table' AND name='${tbl}';" \
-                2>/dev/null | awk '{gsub(/^[ \t]+|[ \t]+$/, ""); print}' \
-                | grep -Fxq "$tbl"; then
+            if ! _out=$($_sqlite_cmd -cmd ".timeout ${_busy_ms}" "$db_path" \
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='${tbl}';" 2>&1); then
+                _fail "DB could not be read at ${db_path}: ${_out%%$'\n'*}"
+                return
+            fi
+            if grep -Fxq "$tbl" < <(awk '{gsub(/^[ \t]+|[ \t]+$/, ""); print}' <<<"$_out"); then
                 _pass "DB table: $tbl"
             else
                 _fail "DB table missing: $tbl (data-migration did not apply)"
@@ -307,7 +323,7 @@ _probe_stt_providers() {
         if [[ -z "$response" ]]; then
             _warn "RunPod $label endpoint $ep_id: unreachable or timeout"
             return 1
-        elif echo "$response" | grep -q '"workers"'; then
+        elif grep -q '"workers"' <<<"$response"; then
             local ready unhealthy
             ready=$(echo "$response" | grep -oP '"ready"\s*:\s*\K[0-9]+' | head -1)
             unhealthy=$(echo "$response" | grep -oP '"unhealthy"\s*:\s*\K[0-9]+' | head -1)

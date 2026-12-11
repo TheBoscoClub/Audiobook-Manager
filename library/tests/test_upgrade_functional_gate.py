@@ -354,3 +354,109 @@ def test_required_units_found_in_the_legacy_directory(tmp_path):
 
 def test_required_units_in_neither_directory_are_reported(tmp_path):
     assert "Required systemd units missing" in _required_units_missing(tmp_path, "none")
+
+
+def _gate_under_lock(tmp_path, hold_secs: float, call: str = "gate") -> str:
+    """Run the DB part of the gate while another process holds an exclusive lock
+    for hold_secs (bd Audiobook-Manager-b0my.2: a fresh install reported present
+    columns as missing while the starting API held the database)."""
+    import sqlite3
+    import subprocess
+    import sys
+
+    db = tmp_path / "audiobooks.db"
+    conn = sqlite3.connect(db)
+    conn.executescript((REPO / "library" / "backend" / "schema.sql").read_text())
+    conn.close()
+    conf = tmp_path / "audiobooks.conf"
+    conf.write_text("AUDIOBOOKS_TTS_PROVIDER=edge-tts\n")
+    holder = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import sqlite3,sys,time; c=sqlite3.connect(sys.argv[1], isolation_level=None);"
+            " c.execute('BEGIN EXCLUSIVE'); print('locked', flush=True);"
+            " time.sleep(float(sys.argv[2])); c.execute('COMMIT')",
+            str(db),
+            str(hold_secs),
+        ],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert holder.stdout is not None and holder.stdout.readline().strip() == "locked"
+        if call == "gate":
+            script = f"""
+                source "{REPO}/scripts/release-requirements.sh"
+                SQLITE_BUSY_TIMEOUT_MS=3000 validate_release_requirements "{conf}" "{db}" "" "{tmp_path}" "{tmp_path}"
+            """
+        else:
+            script = f"""
+                source "{REPO}/scripts/smoke_probe.sh"
+                SQLITE_BUSY_TIMEOUT_MS=3000 DB_PATH="{db}" _probe_db_schema
+            """
+        proc = subprocess.run(
+            ["bash", "-c", script], capture_output=True, text=True, check=False, timeout=120
+        )
+    finally:
+        holder.wait(timeout=60)
+    return proc.stdout + proc.stderr
+
+
+def test_gate_waits_out_a_short_lock_instead_of_reporting_columns_missing(tmp_path):
+    out = _gate_under_lock(tmp_path, 1.5)
+    assert "Required database columns missing" not in out
+    assert "Required database tables missing" not in out
+
+
+def test_gate_reports_an_unreadable_database_not_missing_columns(tmp_path):
+    out = _gate_under_lock(tmp_path, 8)
+    assert "Required database columns missing" not in out
+    assert "could not be read" in out
+
+
+def test_probe_waits_for_an_api_that_is_still_starting(tmp_path):
+    """bd Audiobook-Manager-b0my.2: the probe asked /api/system/health once,
+    right after the services started, and failed a fresh install whose API
+    answered seconds later."""
+    import socket
+    import subprocess
+    import sys
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import http.server,sys,time\n"
+            "time.sleep(3)\n"
+            "class H(http.server.BaseHTTPRequestHandler):\n"
+            "    def do_GET(self):\n"
+            "        b=b'{\"status\": \"ok\"}'; self.send_response(200); self.end_headers(); self.wfile.write(b)\n"
+            "    def log_message(self,*a): pass\n"
+            "http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()\n",
+            str(port),
+        ]
+    )
+    try:
+        script = f"""
+            source "{REPO}/scripts/smoke_probe.sh"
+            API_PORT={port} SMOKE_HEALTH_WAIT_SECS=30 _probe_api
+        """
+        proc = subprocess.run(
+            ["bash", "-c", script], capture_output=True, text=True, check=False, timeout=90
+        )
+    finally:
+        server.kill()
+        server.wait(timeout=10)
+    out = proc.stdout + proc.stderr
+    assert "API health: ok" in out, out
+    assert "unreachable" not in out, out
+
+
+def test_probe_schema_check_waits_out_a_short_lock(tmp_path):
+    out = _gate_under_lock(tmp_path, 1.5, call="probe")
+    assert "missing" not in out, out
+    assert "DB column:" in out, out
