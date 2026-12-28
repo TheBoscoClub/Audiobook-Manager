@@ -165,6 +165,11 @@ AUDIOBOOKS_HTTPS_ENABLED = "true"
 # ADMIN_EMAIL (or SMTP_FROM) once and resumes after you sign the profile in again.
 # AUDIOBOOKS_BROWSER_PROFILE=""
 
+# Seconds before trying again when Audible shows a sign-in page (three tries; it
+# can do so for a few minutes although the profile is signed in)
+# Default: 600
+# AUDIOBOOKS_BROWSER_RETRY_WAIT="600"
+
 # Chromium the browser route drives (Playwright's own browser is not used)
 # Default: /usr/bin/chromium
 # AUDIOBOOKS_BROWSER_CHROMIUM="/usr/bin/chromium"

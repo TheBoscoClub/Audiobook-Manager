@@ -184,6 +184,9 @@ for x in "$@"; do
   prev="$x"
 done
 if [ -n "$list" ]; then
+  echo x >>"$STUB_CALLS.lists"
+  [ "$(wc -l <"$STUB_CALLS.lists")" -le "${STUB_LIST_BAD_TRIES:-0}" ] && {
+    echo "signin: library page sent to www.amazon.com/ap/signin"; exit 20; }
   case "$STUB_LIST" in
     signin) echo "signin: library page sent to www.amazon.com/ap/signin"; exit 20 ;;
     error) echo "error: library page 1 has no titles"; exit 1 ;;
@@ -234,6 +237,7 @@ def run_downloader(
         "AUDIOBOOKS_VAR_DIR": str(var),
         "AUDIOBOOKS_RUN_DIR": str(var / ".run"),
         "AUDIOBOOKS_DOWNLOAD_DELAY": "0",
+        "AUDIOBOOKS_BROWSER_RETRY_WAIT": "0",
         "AUDIOBOOKS_TMPFS_THRESHOLD": "101",
         # never the host's own setting: an empty value would fall through to
         # the installed config, which may name a live browser profile

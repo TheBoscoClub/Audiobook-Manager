@@ -83,6 +83,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     downloads are off
   - Signed out, or library unreadable: the operator is mailed once (`ADMIN_EMAIL`, else `SMTP_FROM`) and downloads
     resume by themselves; the `audible-browser.signin-needed` latch is gone
+  - A sign-in page is tried three times, 10 minutes apart (`AUDIOBOOKS_BROWSER_RETRY_WAIT`), before it counts as signed
+    out: Amazon can show one briefly to a live session
   - A failed library fetch can no longer reuse the previous run's list
 - **The downloader no longer downloads podcasts**: `download-new-audiobooks` reads each library item's
   `content_type` and `content_delivery_type` from the library API (`audible api 1.0/library`) and drops every

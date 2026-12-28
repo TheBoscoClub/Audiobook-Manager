@@ -295,6 +295,15 @@ def test_signed_out_mails_the_operator_once_until_it_works_again(tmp_path: Path,
     assert len(mailbox.messages) == 2
 
 
+def test_a_passing_sign_in_page_is_waited_out_without_a_mail(tmp_path: Path, mailbox):
+    # 2026-12-28: Amazon sent a live session to sign-in for a few minutes
+    env = {**mailbox.env, "STUB_LIST_BAD_TRIES": "2"}
+    proc = run_downloader(tmp_path, ["B000000001"], [], env)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert calls(tmp_path) == ["B000000001"]
+    assert mailbox.messages == []
+
+
 def test_an_undelivered_alert_fails_the_unit_and_is_sent_next_time(tmp_path: Path, mailbox):
     proc = run_downloader(tmp_path, ["B000000001"], [], {"STUB_LIST": "signin"})
     assert proc.returncode == 1
@@ -307,7 +316,8 @@ def test_signed_out_between_books_stops_without_blaming_the_books(tmp_path: Path
     env = {**mailbox.env, "STUB_SIGNIN_AT": "B000000002"}
     proc = run_downloader(tmp_path, ["B000000001", "B000000002", "B000000003"], [], env)
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert calls(tmp_path) == ["B000000001", "B000000002"]
+    # the second book was tried three times, the third never
+    assert calls(tmp_path) == ["B000000001"] + ["B000000002"] * 3
     assert state(tmp_path) == {}
     assert len(mailbox.messages) == 1
 
