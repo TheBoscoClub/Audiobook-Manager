@@ -18,7 +18,7 @@ Exit codes:
     0   saved; prints the final path (--list: FILE holds the whole library,
         one "ASIN<TAB>book|podcast<TAB>title" line per item)
     10  Audible offered no download for this book (prints Audible's error)
-    20  sign-in, verification or unknown page: the profile needs the operator
+    20  sign-in or verification page: the profile needs the operator
     30  route unavailable here (no profile, no Playwright, no Chromium)
     40  a download came but is not an AAX file; nothing kept
     1   any other error (--list: nothing written; a partial list never is)
@@ -78,11 +78,12 @@ def target_name(asin: str, title: str) -> str:
 
 
 def classify_page(url: str, body: str) -> tuple[str, str]:
-    """Why a page gave no download: ("refused", detail) or ("signin", detail).
+    """Why a page gave no download: "refused", "signin" or "error", and a detail.
 
-    Only Audible's own download-error document counts as a refusal of this
-    one book. Everything else (sign-in, two-step verification, captcha, an
-    unexpected page) means the profile needs the operator.
+    Audible's own download-error document is a refusal of this one book. A page
+    on Amazon, or Audible's sign-in, means the profile needs the operator.
+    Anything else counts against this book only: treated as a sign-out it would
+    stop every run at the same book and starve the ones after it.
     """
     parts = urllib.parse.urlsplit(url)
     where = f"{parts.hostname or '?'}{parts.path}"
@@ -90,7 +91,9 @@ def classify_page(url: str, body: str) -> tuple[str, str]:
     if code and (parts.hostname or "").endswith("audible.com"):
         msg = ERROR_MSG_RE.search(body)
         return "refused", f"{code.group(1)} {msg.group(1) if msg else ''}".strip()
-    return "signin", f"no download, page {where}"
+    if (parts.hostname or "").endswith("amazon.com") or "signin" in parts.path:
+        return "signin", f"no download, page {where}"
+    return "error", f"no download, page {where}"
 
 
 def looks_like_aax(path: Path) -> bool:
@@ -206,7 +209,7 @@ def download(asin: str, title: str, profile: Path, out_dir: Path, chromium: str)
                     body = ""
                 kind, detail = classify_page(page.url, body)
                 print(f"{kind}: {detail}")
-                return EXIT_REFUSED if kind == "refused" else EXIT_SIGNIN
+                return {"refused": EXIT_REFUSED, "signin": EXIT_SIGNIN}.get(kind, 1)
             dl = info.value
             if dl.failure():
                 print(f"error: download failed: {dl.failure()}")

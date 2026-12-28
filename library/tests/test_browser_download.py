@@ -81,8 +81,11 @@ def test_queue_builder_reads_the_same_title_and_asin():
         ),
         ("https://www.amazon.com/ap/signin?openid.return_to=x", "Sign in", "signin"),
         ("https://www.amazon.com/ap/mfa?arb=x", "Two-Step Verification", "signin"),
-        ("https://www.audible.com/library/titles", "Your library", "signin"),
-        ("https://www.audible.com/errors/captcha", "Enter the characters", "signin"),
+        ("https://www.audible.com/library/titles", "Your library", "error"),
+        ("https://www.audible.com/errors/captcha", "Enter the characters", "error"),
+        ("https://www.audible.com/library/download?asin=B009ZJ416G", "", "error"),
+        ("https://www.audible.com/signin", "Sign in", "signin"),
+        ("chrome-error://chromewebdata/", "No internet", "error"),
     ],
 )
 def test_page_without_a_download_is_classified(url: str, body: str, verdict: str):
