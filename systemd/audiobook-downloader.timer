@@ -4,13 +4,10 @@ Documentation=https://github.com/TheBoscoClub/Audiobook-Manager
 PartOf=audiobook.target
 
 [Timer]
-# Run 2 minutes after boot
-OnBootSec=2min
+# Once a day: each run reads the whole library through a browser
+OnCalendar=*-*-* 04:30:00
 
-# Then run every 5 minutes
-OnUnitActiveSec=5min
-
-# Persist timer across reboots
+# A run missed while the machine was off happens at the next boot
 Persistent=true
 
 [Install]

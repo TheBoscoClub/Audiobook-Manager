@@ -1632,7 +1632,7 @@ All systemd units are located in `systemd/` and installed to `/usr/local/lib/sys
 
 | Unit | Schedule | Purpose |
 |------|----------|---------|
-| `audiobook-downloader.timer` | Configurable | Triggers download checks |
+| `audiobook-downloader.timer` | Daily, 04:30 | Triggers download checks |
 | `audiobook-enrichment.timer` | Nightly | Triggers metadata enrichment catch-up |
 | `audiobook-translation-monitor-live.timer` | Every 30 s | Triggers the live-tier monitor |
 | `audiobook-translation-monitor-sampler.timer` | Every 5 min | Triggers the sampler-tier monitor |
@@ -1665,8 +1665,8 @@ All scripts are located in `scripts/` and installed to `/opt/audiobooks/scripts/
 
 | Script | Purpose | Service |
 |--------|---------|---------|
-| `download-new-audiobooks` | Downloads new purchases from Audible: AAXC, then AAX, then the browser rescue route; refused books retried with backoff (`download-retry-lib.sh`) | audiobook-downloader |
-| `audible-browser-download.py` | Browser rescue route: one book through a signed-in Chromium profile (`AUDIOBOOKS_BROWSER_PROFILE`), saved as `<ASIN>_<Title>-LC_128_44100_stereo.aax`; never signs in; a sign-in page switches the route off via `${AUDIOBOOKS_VAR_DIR}/audible-browser.signin-needed` | audiobook-downloader |
+| `download-new-audiobooks` | Downloads new purchases from audible.com through a signed-in browser (Audible ended API downloads); refused books retried with backoff (`download-retry-lib.sh`); mails the operator once when signed out or when the library cannot be read | audiobook-downloader |
+| `audible-browser-download.py` | Lists the library (`--list`) or fetches one book through a signed-in Chromium profile (`AUDIOBOOKS_BROWSER_PROFILE`), saved as `<ASIN>_<Title>-LC_128_44100_stereo.aax`; never signs in | audiobook-downloader |
 | `convert-audiobooks-opus-parallel` | Parallel AAXC/AAX→Opus conversion; `.aax` decrypted with activation bytes fetched from audible-cli per batch (memory only); failed sources wait 24 h (`convert-helpers.sh`) | audiobook-converter |
 | `move-staged-audiobooks` | Moves completed conversions to Library | audiobook-mover |
 

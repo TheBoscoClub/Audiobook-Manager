@@ -76,6 +76,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Downloads no longer use the Audible API** — Audible ended API downloads, so the library list and every book now come
+  through the signed-in browser profile (bd `Audiobook-Manager-bb90.5`)
+  - `audible-browser-download.py --list` reads the whole library from audible.com, or fails; never a partial list
+  - `audiobook-downloader.timer` runs daily at 04:30 instead of every 5 minutes; without `AUDIOBOOKS_BROWSER_PROFILE`
+    downloads are off
+  - Signed out, or library unreadable: the operator is mailed once (`ADMIN_EMAIL`, else `SMTP_FROM`) and downloads
+    resume by themselves; the `audible-browser.signin-needed` latch is gone
+  - A failed library fetch can no longer reuse the previous run's list
 - **The downloader no longer downloads podcasts**: `download-new-audiobooks` reads each library item's
   `content_type` and `content_delivery_type` from the library API (`audible api 1.0/library`) and drops every
   `Podcast` / `PodcastEpisode` / `PodcastParent` ASIN before choosing what to fetch; episodes carry a runtime, so the

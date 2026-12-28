@@ -144,12 +144,3 @@ dr_migrate() {
         return 1
     }
 }
-
-# dr_reason_from_log LOGFILE START_LINE
-# The audible-cli error class (LicenseDenied, CustomerThrottled, ...) from the
-# lines written after START_LINE, else "no file".
-dr_reason_from_log() {
-    local log="$1" start="$2" cls
-    cls="$(tail -n +"$((start + 1))" "$log" 2>/dev/null | grep -oE '[A-Za-z]+(Denied|Throttled|Exception|Error)' | tail -n1)"
-    echo "${cls:-no file}"
-}

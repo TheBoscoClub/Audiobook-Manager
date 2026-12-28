@@ -157,13 +157,12 @@ AUDIOBOOKS_HTTPS_ENABLED = "true"
 # Default: ${AUDIOBOOKS_VAR_DIR}/audiobook-download-exclude.txt
 # AUDIOBOOKS_DOWNLOAD_EXCLUDE="/var/lib/audiobooks/audiobook-download-exclude.txt"
 
-# Browser rescue route: when the Audible API refuses a book, fetch it through a
-# signed-in Chromium profile instead (scripts/audible-browser-download.py).
-# Off while empty; no default. The directory is a live Audible login: keep it
-# 0700, owned by the service user. Sign it in once by hand; the downloader never
-# signs in. On a sign-in or verification page it stops using the route and
-# writes ${AUDIOBOOKS_VAR_DIR}/audible-browser.signin-needed; sign the profile
-# in again, then delete that file.
+# Audible ended downloads through its API, so books are listed and downloaded
+# through a signed-in Chromium profile (scripts/audible-browser-download.py).
+# Downloads are off while this is empty; no default. The directory is a live
+# Audible login: keep it 0700, owned by the service user. Sign it in by hand; the
+# downloader never signs in. When Audible signs it out, the downloader mails
+# ADMIN_EMAIL (or SMTP_FROM) once and resumes after you sign the profile in again.
 # AUDIOBOOKS_BROWSER_PROFILE=""
 
 # Chromium the browser route drives (Playwright's own browser is not used)

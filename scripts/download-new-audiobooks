@@ -48,12 +48,12 @@ TEMP_DIR="$AUDIOBOOKS_RUN_DIR/download-temp"
 OLD_SKIP_LIST="$AUDIOBOOKS_VAR_DIR/audiobook-skip-list.txt" # legacy flat ban list, migrated once
 RETRY_STATE="$AUDIOBOOKS_VAR_DIR/audiobook-download-retry.tsv"
 RETRY_STAMP="$AUDIOBOOKS_VAR_DIR/audiobook-download-retry.stamp"
-AUDIBLE_CMD="$AUDIOBOOKS_AUDIBLE_CMD"
 DOWNLOAD_DELAY="$AUDIOBOOKS_DOWNLOAD_DELAY"
 TMPFS_MAX_USAGE="$AUDIOBOOKS_TMPFS_THRESHOLD"
-# Browser rescue route (bd Audiobook-Manager-b0my.9): off while no profile is set
+# Audible ended downloads through its API; the signed-in browser is the only way
+# (bd Audiobook-Manager-bb90.5). Off while no profile is set.
 BROWSER_PROFILE="${AUDIOBOOKS_BROWSER_PROFILE:-}"
-BROWSER_LATCH="$AUDIOBOOKS_VAR_DIR/audible-browser.signin-needed"
+ALERT_SENT="$AUDIOBOOKS_VAR_DIR/audible-download-alert.sent"
 if [[ -n "${AUDIOBOOKS_BROWSER_DOWNLOAD_CMD:-}" ]]; then
     BROWSER_CMD=("$AUDIOBOOKS_BROWSER_DOWNLOAD_CMD")
 else
@@ -134,52 +134,63 @@ check_tmpfs_space() {
     return 0
 }
 
-# Browser fallback for one book the API refused. Prints nothing; sets
-# BROWSER_RESULT to saved | refused | signin | off | error and BROWSER_REASON.
-# A sign-in or unknown page switches the route off (the latch file) until the
-# operator signs the profile in again and removes the file: never retried here.
-BROWSER_RESULT=""
-BROWSER_REASON=""
-browser_fallback() {
-    local asin="$1" title="$2" out rc
-    BROWSER_REASON=""
-    if [[ -z "$BROWSER_PROFILE" || ! -d "$BROWSER_PROFILE" ]]; then
-        BROWSER_RESULT="off"
-        return
-    fi
-    if [[ -e "$BROWSER_LATCH" ]]; then
-        # route off: the book keeps the API's own refusal reason
-        BROWSER_RESULT="signin"
-        return
-    fi
-    echo "  Trying browser download..." | tee -a "$LOG_FILE"
-    out=$(timeout 2h "${BROWSER_CMD[@]}" --profile "$BROWSER_PROFILE" --out-dir "$DOWNLOAD_DIR" \
-        --chromium "${AUDIOBOOKS_BROWSER_CHROMIUM:-/usr/bin/chromium}" -- "$asin" "$title" 2>>"$LOG_FILE")
+# One browser call. Sets BROWSER_OUT to what it said (one line) and returns its
+# exit code (see audible-browser-download.py).
+BROWSER_OUT=""
+browser() {
+    local rc
+    BROWSER_OUT=$(timeout 2h "${BROWSER_CMD[@]}" --profile "$BROWSER_PROFILE" \
+        --chromium "${AUDIOBOOKS_BROWSER_CHROMIUM:-/usr/bin/chromium}" "$@" 2>>"$LOG_FILE")
     rc=$?
-    echo "  browser: ${out//$'\n'/ }" >>"$LOG_FILE"
-    case "$rc" in
-        0) BROWSER_RESULT="saved" ;;
-        10)
-            BROWSER_RESULT="refused"
-            BROWSER_REASON="${out#refused: }"
-            BROWSER_REASON="${BROWSER_REASON%% *}"
-            ;;
-        20)
-            BROWSER_RESULT="signin"
-            BROWSER_REASON="browser sign-in needed"
-            printf '%s\t%s\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$asin" "$out" >"$BROWSER_LATCH"
-            log "Browser route switched off: the profile needs signing in ($out). Sign in, then remove $BROWSER_LATCH"
-            notify "Audiobook Downloader" "Browser downloads stopped: Audible sign-in needed" "dialog-warning"
-            ;;
-        30)
-            BROWSER_RESULT="off"
-            log "Browser route unavailable: $out"
-            ;;
-        *)
-            BROWSER_RESULT="error"
-            BROWSER_REASON="browser error rc=$rc"
-            ;;
-    esac
+    BROWSER_OUT="${BROWSER_OUT//$'\n'/ }"
+    echo "  browser: $BROWSER_OUT" >>"$LOG_FILE"
+    return "$rc"
+}
+
+# Mail the operator (ADMIN_EMAIL, else SMTP_FROM) that downloads have stopped:
+# once, until a library list succeeds again. Fails when the mail did not leave,
+# so the unit fails too and the next run tries again.
+alert_operator() {
+    local message="$1"
+    [[ -e "$ALERT_SENT" ]] && return 0
+    if printf '%s\n' "$message" | python3 -I -c '
+import os, smtplib, sys
+from email.message import EmailMessage
+sys.path.insert(0, sys.argv[1])
+from common_utils.mail_identity import resolve_sender
+from common_utils.secret_resolver import resolve_secret
+msg = EmailMessage()
+msg["Subject"] = "Audiobook downloads have stopped"
+msg["From"] = resolve_sender(os.environ.get("SMTP_FROM"))
+msg["To"] = os.environ.get("ADMIN_EMAIL") or msg["From"]
+msg.set_content(sys.stdin.read())
+host, port = os.environ.get("SMTP_HOST", "localhost"), int(os.environ.get("SMTP_PORT", "25"))
+with smtplib.SMTP(host, port, timeout=30) as server:
+    user, password = os.environ.get("SMTP_USER", ""), resolve_secret("SMTP_PASS")
+    if user and password:
+        server.starttls()
+        server.login(user, password)
+    server.send_message(msg)
+' "$SCRIPT_DIR/../library" 2>>"$LOG_FILE"; then
+        date '+%Y-%m-%d %H:%M:%S' >"$ALERT_SENT"
+        log "Operator mailed"
+        return 0
+    fi
+    log "ERROR: could not mail the operator"
+    return 1
+}
+
+# The profile is signed out: say so and end the run. The next run looks again,
+# so downloads resume by themselves after the operator signs in.
+stop_signed_out() {
+    log "Audible sign-in needed ($BROWSER_OUT); downloads stop until the profile is signed in"
+    alert_operator "Audible has signed the download browser out, so no new audiobooks are being downloaded.
+
+Sign the browser profile in to audible.com again:
+  $BROWSER_PROFILE
+
+Downloads resume at the next daily run. This message is sent once."
+    exit
 }
 
 # Prevent concurrent runs
@@ -193,57 +204,34 @@ log "=========================================="
 log "Audiobook Downloader Started"
 log "=========================================="
 
-# Get list of all ASINs in library with titles
-log "Fetching library from Audible..."
-"$AUDIBLE_CMD" library export -f tsv -o "$TEMP_DIR/library.tsv" 2>&1 | tee -a "$LOG_FILE"
-
-if [ ! -s "$TEMP_DIR/library.tsv" ]; then
-    log "ERROR: Failed to fetch library"
-    echo -e "${RED}ERROR: Failed to fetch library${NC}"
-    notify "Audiobook Downloader" "Failed to fetch library from Audible" "dialog-error"
-    exit 1
+if [[ -z "$BROWSER_PROFILE" ]]; then
+    log "Downloads are off: AUDIOBOOKS_BROWSER_PROFILE is not set"
+    exit 0
 fi
 
-# Subtract 1 for header line
-TOTAL_LIBRARY=$(($(wc -l <"$TEMP_DIR/library.tsv") - 1))
+# The whole library: "ASIN<TAB>book|podcast<TAB>title". The last run's list goes
+# first: a leftover once passed for a fresh one when the fetch failed.
+LIBRARY_TSV="$TEMP_DIR/library.tsv"
+rm -f "${LIBRARY_TSV:?}"
+log "Fetching library from Audible..."
+browser --list "$LIBRARY_TSV"
+LIST_RC=$?
+[[ "$LIST_RC" -eq 20 ]] && stop_signed_out
+if [[ "$LIST_RC" -ne 0 || ! -s "$LIBRARY_TSV" ]]; then
+    log "ERROR: Failed to fetch library: $BROWSER_OUT"
+    alert_operator "The audiobook downloader could not read the Audible library, so no new audiobooks are being downloaded.
 
-# Filter out podcasts, newspapers, and other non-audiobook content
-awk -F'\t' 'NR==1 {for(i=1;i<=NF;i++) if($i=="runtime_length_min") col=i} NR>1 && $col != "" {print $1}' "$TEMP_DIR/library.tsv" | sort -u >"$TEMP_DIR/library_asins.txt"
+  $BROWSER_OUT
 
-# Podcasts are never downloaded (operator, 2026-12-06). Episodes carry a
-# runtime, so the filter above lets them through; the library API's content
-# type tells them apart. Without it a podcast looks like a book: download nothing.
-# Some podcast series are typed Show, delivered as Periodical (bd
-# Audiobook-Manager-b0my.8); they are skipped the same way.
-true >"$TEMP_DIR/podcast_asins.txt"
-page=1
-while :; do
-    if ! "$AUDIBLE_CMD" api 1.0/library -p num_results=1000 -p "page=$page" \
-        -p response_groups=product_attrs >"$TEMP_DIR/library_types.json" 2>>"$LOG_FILE"; then
-        log "ERROR: Failed to fetch library content types; podcasts cannot be told apart, downloading nothing"
-        notify "Audiobook Downloader" "Failed to fetch library content types" "dialog-error"
-        exit 1
-    fi
-    if ! n=$(python3 -I -c '
-import json, sys
-items = json.load(open(sys.argv[1]))["items"]
-with open(sys.argv[2], "a") as out:
-    for i in items:
-        ctype = i.get("content_type")
-        delivery = str(i.get("content_delivery_type", ""))
-        if ctype in ("Podcast", "Show") or delivery.startswith("Podcast") or delivery == "Periodical":
-            out.write(i["asin"] + "\n")
-print(len(items))' "$TEMP_DIR/library_types.json" "$TEMP_DIR/podcast_asins.txt" 2>>"$LOG_FILE"); then
-        log "ERROR: Could not read library content types; downloading nothing"
-        exit 1
-    fi
-    [[ "$n" -lt 1000 ]] && break
-    page=$((page + 1))
-done
-sort -u "$TEMP_DIR/podcast_asins.txt" -o "$TEMP_DIR/podcast_asins.txt"
-comm -23 "$TEMP_DIR/library_asins.txt" "$TEMP_DIR/podcast_asins.txt" >"$TEMP_DIR/library_books.txt"
-log "Podcasts and shows skipped: $(($(wc -l <"$TEMP_DIR/library_asins.txt") - $(wc -l <"$TEMP_DIR/library_books.txt")))"
-mv -f "$TEMP_DIR/library_books.txt" "$TEMP_DIR/library_asins.txt"
+It tries again every day. This message is sent once."
+    exit 1
+fi
+rm -f "${ALERT_SENT:?}"
+
+# Podcasts are never downloaded (operator, 2026-12-06)
+TOTAL_LIBRARY=$(wc -l <"$LIBRARY_TSV")
+awk -F'\t' '$2 == "book" { print $1 }' "$LIBRARY_TSV" | sort -u >"$TEMP_DIR/library_asins.txt"
+log "Podcasts and shows skipped: $((TOTAL_LIBRARY - $(wc -l <"$TEMP_DIR/library_asins.txt")))"
 
 # Titles the installation never wants downloaded, e.g. ones deleted on purpose
 # (bd Audiobook-Manager-b0my.8): one ASIN per line, first word; '#' comments.
@@ -260,11 +248,9 @@ log "Excluded by the installation's list: $(($(wc -l <"$TEMP_DIR/library_asins.t
 mv -f "$TEMP_DIR/library_books.txt" "$TEMP_DIR/library_asins.txt"
 
 AUDIOBOOK_COUNT=$(wc -l <"$TEMP_DIR/library_asins.txt")
-NON_AUDIOBOOK_COUNT=$((TOTAL_LIBRARY - AUDIOBOOK_COUNT))
 
 log "Library contains $TOTAL_LIBRARY items total"
 log "Audiobooks: $AUDIOBOOK_COUNT"
-log "Filtered out $NON_AUDIOBOOK_COUNT podcasts/newspapers/series"
 
 # Check for and remove corrupted files (0 bytes or very small)
 log "Checking for corrupted files..."
@@ -335,7 +321,9 @@ if [[ ! "$RETRY_PER_DAY" =~ ^[1-9][0-9]*$ ]]; then
     log "AUDIOBOOKS_DOWNLOAD_RETRY_PER_DAY='$RETRY_PER_DAY' is not a positive whole number; using $DR_RETRY_CAP_DEFAULT"
     RETRY_PER_DAY="$DR_RETRY_CAP_DEFAULT"
 fi
-dr_select "$TEMP_DIR/temp_new.txt" "$RETRY_STATE" "$RETRY_STAMP" "$RUN_START" \
+# The timer runs once a day, so yesterday's batch is a little under or over 24 h
+# old: count anything due within 6 h as due, or every other day would be skipped
+dr_select "$TEMP_DIR/temp_new.txt" "$RETRY_STATE" "$RETRY_STAMP" "$((RUN_START + 21600))" \
     "$RETRY_PER_DAY" >"$TEMP_DIR/selected.tsv"
 cut -f1 "$TEMP_DIR/selected.tsv" >"$TEMP_DIR/new_asins.txt"
 RETRY_COUNT=$(grep -c "$(printf '\tretry$')" "$TEMP_DIR/selected.tsv")
@@ -366,7 +354,7 @@ while IFS=$'\t' read -r ASIN; do
 
     check_tmpfs_space
 
-    TITLE=$(grep "^$ASIN" "$TEMP_DIR/library.tsv" | cut -f2 | head -1)
+    TITLE=$(awk -F'\t' -v a="$ASIN" '$1 == a { print $3; exit }' "$LIBRARY_TSV")
     [ -z "$TITLE" ] && TITLE="$ASIN"
 
     DISPLAY_TITLE="${TITLE:0:50}"
@@ -378,19 +366,15 @@ while IFS=$'\t' read -r ASIN; do
     PERCENT=$((CURRENT * 100 / NEW_COUNT))
     notify "Downloading Audiobooks" "[$CURRENT/$NEW_COUNT] $DISPLAY_TITLE" "emblem-downloads"
 
-    LOG_START=$(wc -l <"$LOG_FILE")
+    browser --out-dir "$DOWNLOAD_DIR" -- "$ASIN" "$TITLE"
+    RC=$?
+    # signed out in mid-run: not this book's fault, so it is not a failure of it
+    [[ "$RC" -eq 20 ]] && stop_signed_out
 
-    # Download using AAXC format
-    "$AUDIBLE_CMD" download \
-        --aaxc \
-        --asin "$ASIN" \
-        --output-dir "$DOWNLOAD_DIR" \
-        --filename-mode asin_ascii \
-        --ignore-errors \
-        2>>"$LOG_FILE"
-
-    DOWNLOADED_FILE=$(find "$DOWNLOAD_DIR" -name "${ASIN}*" -type f \( -name "*.aaxc" -o -name "*.aax" \) -print -quit 2>/dev/null)
-
+    DOWNLOADED_FILE=""
+    if [[ "$RC" -eq 0 ]]; then
+        DOWNLOADED_FILE=$(find "$DOWNLOAD_DIR" -maxdepth 1 -name "${ASIN}*.aax" -type f -print -quit 2>/dev/null)
+    fi
     if [ -n "$DOWNLOADED_FILE" ]; then
         echo "[$(date '+%Y-%m-%d %H:%M:%S')] ✓ Downloaded: $DISPLAY_TITLE" >>"$LOG_FILE"
         echo -e "${GREEN}✓ Downloaded:${NC} $DISPLAY_TITLE"
@@ -398,51 +382,15 @@ while IFS=$'\t' read -r ASIN; do
         dr_record_success "$RETRY_STATE" "$ASIN"
         ((SUCCESS++))
     else
-        # Try AAX fallback
-        echo "  Trying AAX fallback..." | tee -a "$LOG_FILE"
-        "$AUDIBLE_CMD" download \
-            --aax-fallback \
-            --asin "$ASIN" \
-            --output-dir "$DOWNLOAD_DIR" \
-            --filename-mode asin_ascii \
-            --ignore-errors \
-            2>>"$LOG_FILE"
-
-        DOWNLOADED_FILE=$(find "$DOWNLOAD_DIR" -name "${ASIN}*" -type f \( -name "*.aaxc" -o -name "*.aax" \) -print -quit 2>/dev/null)
-        if [ -n "$DOWNLOADED_FILE" ]; then
-            echo "[$(date '+%Y-%m-%d %H:%M:%S')] ✓ Downloaded (AAX fallback): $DISPLAY_TITLE" >>"$LOG_FILE"
-            echo -e "${GREEN}✓ Downloaded (AAX):${NC} $DISPLAY_TITLE"
-            generate_source_checksum "$DOWNLOADED_FILE"
-            dr_record_success "$RETRY_STATE" "$ASIN"
-            ((SUCCESS++))
+        REASON="browser error rc=$RC"
+        if [[ "$RC" -eq 10 ]]; then
+            REASON="${BROWSER_OUT#refused: }"
+            REASON="${REASON%% *}"
         fi
-
-        # The API refused both formats: try the signed-in browser
-        if [ -z "$DOWNLOADED_FILE" ]; then
-            API_REASON="$(dr_reason_from_log "$LOG_FILE" "$LOG_START")"
-            browser_fallback "$ASIN" "$TITLE"
-            if [[ "$BROWSER_RESULT" == "saved" ]]; then
-                DOWNLOADED_FILE=$(find "$DOWNLOAD_DIR" -maxdepth 1 -name "${ASIN}_*.aax" -type f -print -quit 2>/dev/null)
-            fi
-            if [ -n "$DOWNLOADED_FILE" ]; then
-                echo "[$(date '+%Y-%m-%d %H:%M:%S')] ✓ Downloaded (browser): $DISPLAY_TITLE" >>"$LOG_FILE"
-                echo -e "${GREEN}✓ Downloaded (browser):${NC} $DISPLAY_TITLE"
-                generate_source_checksum "$DOWNLOADED_FILE"
-                dr_record_success "$RETRY_STATE" "$ASIN"
-                ((SUCCESS++))
-            elif [[ "$BROWSER_RESULT" == "signin" && -z "${BROWSER_LATCH_LOGGED:-}" ]]; then
-                log "Browser route off: sign-in needed (remove $BROWSER_LATCH after signing in)"
-                BROWSER_LATCH_LOGGED=1
-            fi
-        fi
-
-        # If still no file, mark as failed
-        if [ -z "$DOWNLOADED_FILE" ]; then
-            echo "[$(date '+%Y-%m-%d %H:%M:%S')] ✗ Failed (not downloadable): $DISPLAY_TITLE" >>"$LOG_FILE"
-            echo -e "${RED}✗ Failed (not downloadable):${NC} $DISPLAY_TITLE"
-            ((FAILED++))
-            dr_record_failure "$RETRY_STATE" "$ASIN" "$(date +%s)" "${BROWSER_REASON:-$API_REASON}"
-        fi
+        echo "[$(date '+%Y-%m-%d %H:%M:%S')] ✗ Failed ($REASON): $DISPLAY_TITLE" >>"$LOG_FILE"
+        echo -e "${RED}✗ Failed ($REASON):${NC} $DISPLAY_TITLE"
+        ((FAILED++))
+        dr_record_failure "$RETRY_STATE" "$ASIN" "$(date +%s)" "$REASON"
     fi
 
     if [ "$CURRENT" -lt "$NEW_COUNT" ]; then

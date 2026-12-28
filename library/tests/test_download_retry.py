@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -170,55 +171,38 @@ def test_prune_drops_entries_no_longer_missing(tmp_path: Path):
     assert (tmp_path / "state.tsv").read_text().startswith("B000000002\t")
 
 
-def test_reason_from_log_picks_the_error_class(tmp_path: Path):
-    log = tmp_path / "log"
-    log.write_text("old line\nnoise\nerror: LicenseDenied for item\nmore\n")
-    assert ok("dr_reason_from_log log 1", tmp_path).strip() == "LicenseDenied"
-    assert ok("dr_reason_from_log log 3", tmp_path).strip() == "no file"
-
-
 # ---------------------------------------------------------------------------
-# Integration: the real downloader against a stub audible
+# Integration: the real downloader against a stub browser command
 # ---------------------------------------------------------------------------
 
 STUB = """#!/bin/bash
-# stub audible: never calls its own name
-case "$1" in
-  library)
-    out=""
-    while [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done
-    printf 'asin\\ttitle\\truntime_length_min\\n' >"$out"
-    for a in $STUB_LIBRARY; do printf '%s\\t%s\\t60\\n' "$a" "${STUB_TITLE:-Book $a}" >>"$out"; done
-    ;;
-  api)
-    # library content types, one page; a podcast ASIN is in STUB_PODCASTS
-    [ -n "$STUB_API_FAIL" ] && { echo "error: api unavailable" >&2; exit 1; }
-    page=1
-    for x in "$@"; do case "$x" in page=*) page="${x#page=}" ;; esac; done
-    printf '{"items": ['
-    sep=""
-    if [ "$page" = 1 ]; then
-      for a in $STUB_LIBRARY; do
-        t=Product; d=SinglePartBook
-        case " $STUB_PODCASTS " in *" $a "*) t=Podcast; d=PodcastEpisode ;; esac
-        case " $STUB_SHOWS " in *" $a "*) t=Show; d=Periodical ;; esac
-        printf '%s{"asin": "%s", "content_type": "%s", "content_delivery_type": "%s"}' "$sep" "$a" "$t" "$d"
-        sep=", "
-      done
-    fi
-    printf ']}\n'
-    ;;
-  download)
-    asin=""; prev=""
-    for x in "$@"; do [ "$prev" = "--asin" ] && asin="$x"; prev="$x"; done
-    echo "$asin" >>"$STUB_CALLS"
-    case " $STUB_FAIL " in
-      *" $asin "*) echo "error: LicenseDenied" >&2 ;;
-      *) head -c 200000 /dev/zero >"$STUB_SOURCES/${asin}_Book.aaxc" ;;
-    esac
-    ;;
+# stub browser command: --list FILE, or --out-dir D ... ASIN TITLE
+list=""; out=""; prev=""
+for x in "$@"; do
+  [ "$prev" = "--list" ] && list="$x"
+  [ "$prev" = "--out-dir" ] && out="$x"
+  prev="$x"
+done
+if [ -n "$list" ]; then
+  case "$STUB_LIST" in
+    signin) echo "signin: library page sent to www.amazon.com/ap/signin"; exit 20 ;;
+    error) echo "error: library page 1 has no titles"; exit 1 ;;
+  esac
+  for a in $STUB_LIBRARY; do
+    kind=book
+    case " $STUB_PODCASTS " in *" $a "*) kind=podcast ;; esac
+    printf '%s\\t%s\\t%s\\n' "$a" "$kind" "${STUB_TITLE:-Book $a}"
+  done >"$list"
+  exit 0
+fi
+asin="${@: -2:1}"
+echo "$asin" >>"$STUB_CALLS"
+printf '%s\\n' "${@: -1}" >>"$STUB_CALLS.titles"
+[ "$asin" = "$STUB_SIGNIN_AT" ] && { echo "signin: no download, page www.amazon.com/ap/signin"; exit 20; }
+case " $STUB_FAIL " in
+  *" $asin "*) echo "refused: AUDIBLE_KINDLE_DOWNLOAD_ERROR No Library Record Found for user."; exit 10 ;;
 esac
-exit 0
+head -c 200000 /dev/zero >"$out/${asin}_Book-LC_128_44100_stereo.aax"
 """
 
 
@@ -230,12 +214,11 @@ def run_downloader(
 ) -> subprocess.CompletedProcess[str]:
     bindir = tmp / "bin"
     bindir.mkdir(exist_ok=True)
-    stub = bindir / "audible-stub"
+    stub = bindir / "browser-stub"
     stub.write_text(STUB)
     stub.chmod(0o755)
-    notify = bindir / "notify-send"
-    notify.write_text("#!/bin/bash\nexit 0\n")
-    notify.chmod(0o755)
+    profile = tmp / "profile"
+    profile.mkdir(exist_ok=True)
     data = tmp / "data"
     var = tmp / "var"
     for d in (data / "Sources", data / "Library", data / "logs", var / ".run"):
@@ -250,17 +233,20 @@ def run_downloader(
         "AUDIOBOOKS_LOGS": str(data / "logs"),
         "AUDIOBOOKS_VAR_DIR": str(var),
         "AUDIOBOOKS_RUN_DIR": str(var / ".run"),
-        "AUDIOBOOKS_AUDIBLE_CMD": str(stub),
         "AUDIOBOOKS_DOWNLOAD_DELAY": "0",
         "AUDIOBOOKS_TMPFS_THRESHOLD": "101",
         # never the host's own setting: an empty value would fall through to
         # the installed config, which may name a live browser profile
-        "AUDIOBOOKS_BROWSER_PROFILE": str(tmp / "no-browser-profile"),
-        "AUDIOBOOKS_BROWSER_DOWNLOAD_CMD": str(tmp / "no-browser-cmd"),
+        "AUDIOBOOKS_BROWSER_PROFILE": str(profile),
+        "AUDIOBOOKS_BROWSER_DOWNLOAD_CMD": str(stub),
+        # no mail unless a test starts its own server: nothing listens here
+        "SMTP_HOST": "127.0.0.1",
+        "SMTP_PORT": "9",
+        "SMTP_FROM": "library@example.org",
+        "ADMIN_EMAIL": "admin@example.org",
         "STUB_LIBRARY": " ".join(library),
         "STUB_FAIL": " ".join(fail_asins),
         "STUB_CALLS": str(tmp / "calls.txt"),
-        "STUB_SOURCES": str(data / "Sources"),
         **(extra_env or {}),
     }
     return subprocess.run(
@@ -291,13 +277,15 @@ def test_downloader_backs_off_instead_of_banning_and_migrates(tmp_path: Path):
     tried = set(calls(tmp_path))
     assert "B000000001" in tried
     assert len(tried - {"B000000001"}) == 2
-    assert (tmp_path / "data" / "Sources").glob("*.aaxc")
+    assert (tmp_path / "data" / "Sources").glob("*.aax")
 
     state = {
         r.split("\t")[0]: r.split("\t")
         for r in (var / "audiobook-download-retry.tsv").read_text().splitlines()
     }
-    assert state["B000000001"][1] == "1" and state["B000000001"][3] == "LicenseDenied"
+    assert (
+        state["B000000001"][1] == "1" and state["B000000001"][3] == "AUDIBLE_KINDLE_DOWNLOAD_ERROR"
+    )
     assert "B000000002" in state  # failed again, still tracked (count 2), not banned
     assert state["B000000002"][1] == "2"
 
@@ -351,8 +339,7 @@ def test_bad_pace_setting_falls_back_to_default(tmp_path: Path):
 
 
 def test_podcasts_are_never_downloaded_and_leave_the_retry_state(tmp_path: Path):
-    # Operator order 2026-12-06: stop downloading podcasts. Episodes carry a
-    # runtime, so the old empty-runtime filter let them through.
+    # Operator order 2026-12-06: stop downloading podcasts
     var = tmp_path / "var"
     var.mkdir()
     (var / "audiobook-download-retry.tsv").write_text("P000000009\t2\t1\tLicenseDenied\n")
@@ -362,28 +349,6 @@ def test_podcasts_are_never_downloaded_and_leave_the_retry_state(tmp_path: Path)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert calls(tmp_path) == ["B000000001"]
     assert "P000000009" not in (var / "audiobook-download-retry.tsv").read_text()
-    log = (tmp_path / "data" / "logs" / "audiobook_downloader.log").read_text()
-    assert "Podcasts and shows skipped: 2" in log
-
-
-def test_no_downloads_when_podcasts_cannot_be_told_apart(tmp_path: Path):
-    # Without the content types a podcast looks like a book: download nothing.
-    proc = run_downloader(tmp_path, ["B000000001"], [], {"STUB_API_FAIL": "1"})
-    assert proc.returncode != 0
-    assert calls(tmp_path) == []
-
-
-def test_shows_are_skipped_like_podcasts(tmp_path: Path):
-    # Audible types some podcast series as Show / Periodical (bd b0my.8):
-    # they passed the Podcast-only filter and sat in the retry state.
-    var = tmp_path / "var"
-    var.mkdir()
-    (var / "audiobook-download-retry.tsv").write_text("S000000009\t2\t1\tLicenseDenied\n")
-    library = ["B000000001", "S000000001", "S000000009"]
-    proc = run_downloader(tmp_path, library, [], {"STUB_SHOWS": "S000000001 S000000009"})
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert calls(tmp_path) == ["B000000001"]
-    assert "S000000009" not in (var / "audiobook-download-retry.tsv").read_text()
     log = (tmp_path / "data" / "logs" / "audiobook_downloader.log").read_text()
     assert "Podcasts and shows skipped: 2" in log
 
@@ -411,3 +376,16 @@ def test_missing_exclude_list_excludes_nothing(tmp_path: Path):
     proc = run_downloader(tmp_path, ["B000000001", "B000000002"], [], env)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert sorted(calls(tmp_path)) == ["B000000001", "B000000002"]
+
+
+def test_daily_timer_does_not_skip_every_other_retry_batch(tmp_path: Path):
+    # Once a day, the last batch and the failures are a little under 24 h old
+    # when the next run looks: both must still count as a day ago.
+    var = tmp_path / "var"
+    var.mkdir()
+    ago = int(time.time()) - DAY + 1800
+    (var / "audiobook-download-retry.tsv").write_text(f"B000000001\t1\t{ago}\tx\n")
+    (var / "audiobook-download-retry.stamp").write_text(f"{ago}\n")
+    proc = run_downloader(tmp_path, ["B000000001"], [])
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert calls(tmp_path) == ["B000000001"]

@@ -256,8 +256,8 @@ _load_config_file "${HOME:-}/.config/audiobooks/audiobooks.conf"
 : "${AUDIOBOOKS_DOWNLOAD_DELAY:=30}"              # Seconds between downloads
 : "${AUDIOBOOKS_DOWNLOAD_RETRY_PER_DAY:=10}"      # Books refused earlier that are retried per day
 : "${AUDIOBOOKS_DOWNLOAD_EXCLUDE:=${AUDIOBOOKS_VAR_DIR}/audiobook-download-exclude.txt}" # ASINs never downloaded
-: "${AUDIOBOOKS_BROWSER_PROFILE:=}"                # Signed-in browser profile for the rescue route; empty = off
-: "${AUDIOBOOKS_BROWSER_CHROMIUM:=/usr/bin/chromium}" # Chromium the browser route drives
+: "${AUDIOBOOKS_BROWSER_PROFILE:=}"                # Signed-in browser profile books are downloaded with; empty = off
+: "${AUDIOBOOKS_BROWSER_CHROMIUM:=/usr/bin/chromium}" # Chromium the downloader drives
 
 # WebM cache directory
 : "${AUDIOBOOKS_WEBM_CACHE:=${AUDIOBOOKS_DATA}/.webm-cache}"

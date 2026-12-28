@@ -1,21 +1,21 @@
-"""Browser rescue route for books the Audible API no longer serves (bd Audiobook-Manager-b0my.9).
+"""Downloads through a signed-in browser (bd Audiobook-Manager-b0my.9, bb90.5).
 
-``scripts/audible-browser-download.py`` fetches one book through a signed-in
-browser profile. Its pure parts (file naming, page classification) are tested
-here directly; the downloader's third fallback (aaxc -> aax -> browser) runs
-the real ``download-new-audiobooks`` against a stub ``audible`` and a stub
-browser command. No browser, no network.
+``scripts/audible-browser-download.py`` lists the library and fetches one book
+at a time. Its pure parts (file naming, page classification, paging) are tested
+here directly; the real ``download-new-audiobooks`` runs against a stub browser
+command and a local mail server. No browser, no outside network.
 """
 
 from __future__ import annotations
 
 import importlib.util
-import sys
+import socketserver
+import threading
 from pathlib import Path
 
 import pytest
 
-from tests.test_download_retry import REPO, run_downloader
+from tests.test_download_retry import REPO, calls, run_downloader
 
 pytestmark = pytest.mark.requires_repo_source
 
@@ -135,45 +135,47 @@ def test_missing_profile_means_route_unavailable(tmp_path: Path):
 
 
 # ---------------------------------------------------------------------------
-# The downloader's third fallback
+# Reading the library list
 # ---------------------------------------------------------------------------
 
-BROWSER_STUB = """#!/bin/bash
-# stub browser command: args --profile P --out-dir D ASIN TITLE
-out=""; prev=""
-for x in "$@"; do [ "$prev" = "--out-dir" ] && out="$x"; prev="$x"; done
-asin="${@: -2:1}"
-echo "$asin" >>"$BROWSER_CALLS"
-case "$BROWSER_MODE" in
-  save) head -c 200000 /dev/zero >"$out/${asin}_Book-LC_128_44100_stereo.aax"; echo "$out/${asin}_Book-LC_128_44100_stereo.aax"; exit 0 ;;
-  refused) echo "refused: AUDIBLE_KINDLE_DOWNLOAD_ERROR No Library Record Found for user."; exit 10 ;;
-  signin) echo "sign-in page: www.amazon.com/ap/signin"; exit 20 ;;
-esac
-exit 1
-"""
+
+def rows(*asins: str, podcast: bool = False) -> list[dict]:
+    return [{"asin": a, "podcast": podcast, "title": f"Book\n {a}"} for a in asins]
 
 
-def run_with_browser(tmp: Path, library, fail, mode: str, profile: bool = True):
-    bindir = tmp / "bin"
-    bindir.mkdir(exist_ok=True)
-    stub = bindir / "browser-stub"
-    stub.write_text(BROWSER_STUB)
-    stub.chmod(0o755)
-    prof = tmp / "profile"
-    if profile:
-        prof.mkdir(exist_ok=True)
-    env = {
-        "AUDIOBOOKS_BROWSER_PROFILE": str(prof),
-        "AUDIOBOOKS_BROWSER_DOWNLOAD_CMD": str(stub),
-        "BROWSER_MODE": mode,
-        "BROWSER_CALLS": str(tmp / "browser-calls.txt"),
-    }
-    return run_downloader(tmp, library, fail, env)
+def pages(*content: list[dict]):
+    """Audible's paging: past the end, the last page again."""
+    return lambda n: content[min(n, len(content)) - 1]
 
 
-def browser_calls(tmp: Path) -> list[str]:
-    p = tmp / "browser-calls.txt"
-    return p.read_text().split() if p.exists() else []
+def test_library_is_read_to_the_page_that_repeats():
+    got = load_helper().collect_library(
+        pages(
+            rows("B000000001", "B000000002"), rows("B000000003"), rows("B000000004", podcast=True)
+        )
+    )
+    assert list(got) == ["B000000001", "B000000002", "B000000003", "B000000004"]
+    assert got["B000000004"][0] == "podcast" and got["B000000001"] == ("book", "Book B000000001")
+
+
+@pytest.mark.parametrize(
+    "content",
+    [[[]], [rows("B000000001"), []], [rows("B000000001"), rows("")]],
+    ids=["empty library", "empty later page", "row without an ASIN"],
+)
+def test_a_library_page_that_does_not_read_is_an_error_not_a_short_list(content):
+    with pytest.raises(ValueError):
+        load_helper().collect_library(pages(*content))
+
+
+def test_a_library_that_never_ends_is_an_error():
+    with pytest.raises(ValueError, match="did not end"):
+        load_helper().collect_library(lambda n: rows(f"B{n:09d}"))
+
+
+# ---------------------------------------------------------------------------
+# The downloader
+# ---------------------------------------------------------------------------
 
 
 def state(tmp: Path) -> dict[str, list[str]]:
@@ -187,46 +189,112 @@ def log(tmp: Path) -> str:
     return (tmp / "data" / "logs" / "audiobook_downloader.log").read_text()
 
 
-def test_browser_rescues_a_book_the_api_refuses(tmp_path: Path):
-    proc = run_with_browser(tmp_path, ["B000000001"], ["B000000001"], "save")
+class Mailbox:
+    """A one-connection-at-a-time SMTP server that keeps what it is sent."""
+
+    def __init__(self) -> None:
+        self.messages: list[str] = []
+        box = self
+
+        class Handler(socketserver.StreamRequestHandler):
+            def handle(self) -> None:
+                self.wfile.write(b"220 test\r\n")
+                while line := self.rfile.readline():
+                    verb = line[:4].upper()
+                    if verb == b"DATA":
+                        self.wfile.write(b"354 go\r\n")
+                        body = b""
+                        while (part := self.rfile.readline()) not in (b".\r\n", b""):
+                            body += part
+                        box.messages.append(body.decode())
+                    self.wfile.write(b"221 bye\r\n" if verb == b"QUIT" else b"250 ok\r\n")
+                    if verb == b"QUIT":
+                        return
+
+        self.server = socketserver.TCPServer(("127.0.0.1", 0), Handler)
+        self.env = {"SMTP_PORT": str(self.server.server_address[1])}
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+
+@pytest.fixture
+def mailbox():
+    box = Mailbox()
+    yield box
+    box.server.shutdown()
+    box.server.server_close()
+
+
+def test_a_new_book_is_downloaded_with_its_title(tmp_path: Path):
+    proc = run_downloader(tmp_path, ["B000000001"], [], {"STUB_TITLE": "-Foo"})
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert browser_calls(tmp_path) == ["B000000001"]
+    assert calls(tmp_path) == ["B000000001"]
+    assert (tmp_path / "calls.txt.titles").read_text() == "-Foo\n"
     assert list((tmp_path / "data" / "Sources").glob("B000000001_*.aax"))
-    assert "B000000001" not in state(tmp_path)
-    assert "Downloaded (browser)" in log(tmp_path)
+    assert state(tmp_path) == {}
 
 
-def test_browser_is_not_used_when_the_api_works(tmp_path: Path):
-    proc = run_with_browser(tmp_path, ["B000000001"], [], "save")
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert browser_calls(tmp_path) == []
-
-
-def test_browser_refusal_is_a_retryable_failure_with_its_reason(tmp_path: Path):
-    proc = run_with_browser(tmp_path, ["B000000001"], ["B000000001"], "refused")
+def test_a_refusal_is_a_retryable_failure_with_its_reason(tmp_path: Path):
+    proc = run_downloader(tmp_path, ["B000000001"], ["B000000001"])
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert state(tmp_path)["B000000001"][3] == "AUDIBLE_KINDLE_DOWNLOAD_ERROR"
-    assert not (tmp_path / "var" / "audible-browser.signin-needed").exists()
 
 
-def test_sign_in_page_latches_the_route_off_until_cleared(tmp_path: Path):
-    lib = ["B000000001", "B000000002"]
-    proc = run_with_browser(tmp_path, lib, lib, "signin")
+def test_a_failed_list_never_falls_back_to_the_last_runs_list(tmp_path: Path):
+    # 2026-12-11: the API's list failed, but the previous run's file was still
+    # there and passed for a fresh one
+    run_downloader(tmp_path, ["B000000001"], ["B000000001"])
+    (tmp_path / "calls.txt").unlink()
+    (tmp_path / "var" / "audiobook-download-retry.tsv").unlink()
+    proc = run_downloader(tmp_path, ["B000000001"], [], {"STUB_LIST": "error"})
+    assert proc.returncode == 1
+    assert calls(tmp_path) == []
+    assert "library page 1 has no titles" in log(tmp_path)
+
+
+def test_signed_out_mails_the_operator_once_until_it_works_again(tmp_path: Path, mailbox):
+    out = {**mailbox.env, "STUB_LIST": "signin"}
+    for _ in range(2):
+        proc = run_downloader(tmp_path, ["B000000001"], [], out)
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert calls(tmp_path) == []
+    assert len(mailbox.messages) == 1
+    assert "To: admin@example.org" in mailbox.messages[0]
+    assert str(tmp_path / "profile") in mailbox.messages[0]
+
+    # signed in again: it resumes by itself, and a later sign-out mails again
+    proc = run_downloader(tmp_path, ["B000000001"], [], mailbox.env)
+    assert calls(tmp_path) == ["B000000001"], proc.stdout + proc.stderr
+    run_downloader(tmp_path, ["B000000001"], [], out)
+    assert len(mailbox.messages) == 2
+
+
+def test_an_undelivered_alert_fails_the_unit_and_is_sent_next_time(tmp_path: Path, mailbox):
+    proc = run_downloader(tmp_path, ["B000000001"], [], {"STUB_LIST": "signin"})
+    assert proc.returncode == 1
+    assert "could not mail" in log(tmp_path)
+    run_downloader(tmp_path, ["B000000001"], [], {**mailbox.env, "STUB_LIST": "signin"})
+    assert len(mailbox.messages) == 1
+
+
+def test_signed_out_between_books_stops_without_blaming_the_books(tmp_path: Path, mailbox):
+    env = {**mailbox.env, "STUB_SIGNIN_AT": "B000000002"}
+    proc = run_downloader(tmp_path, ["B000000001", "B000000002", "B000000003"], [], env)
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    # stopped at the first sign-in page: the second book never reached the browser
-    assert browser_calls(tmp_path) == ["B000000001"]
-    latch = tmp_path / "var" / "audible-browser.signin-needed"
-    assert latch.exists()
-    assert state(tmp_path)["B000000001"][3] == "browser sign-in needed"
+    assert calls(tmp_path) == ["B000000001", "B000000002"]
+    assert state(tmp_path) == {}
+    assert len(mailbox.messages) == 1
 
-    # a later run (new books, same day) does not touch the browser while latched
-    (tmp_path / "browser-calls.txt").unlink()
-    proc = run_with_browser(tmp_path, lib + ["B000000003"], lib + ["B000000003"], "save")
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert browser_calls(tmp_path) == []
-    assert "sign-in needed" in log(tmp_path)
-    # a book skipped while the route is off keeps the API's own refusal reason
-    assert state(tmp_path)["B000000003"][3] == "LicenseDenied"
+
+def test_missing_profile_directory_is_an_error(tmp_path: Path):
+    # the real helper, which is what notices; it stops before any browser
+    env = {
+        "AUDIOBOOKS_BROWSER_PROFILE": str(tmp_path / "nope"),
+        "AUDIOBOOKS_BROWSER_DOWNLOAD_CMD": str(HELPER),
+    }
+    proc = run_downloader(tmp_path, ["B000000001"], [], env)
+    assert proc.returncode == 1
+    assert calls(tmp_path) == []
+    assert "no browser profile at" in log(tmp_path)
 
 
 def _host_sets_profile() -> bool:
@@ -244,50 +312,8 @@ def _host_sets_profile() -> bool:
     return False
 
 
-@pytest.mark.skipif(_host_sets_profile(), reason="this host's config enables the browser route")
-def test_route_is_off_without_a_configured_profile(tmp_path: Path):
-    stub = tmp_path / "bin" / "browser-stub"
-    stub.parent.mkdir(exist_ok=True)
-    stub.write_text(BROWSER_STUB)
-    stub.chmod(0o755)
-    proc = run_downloader(
-        tmp_path,
-        ["B000000001"],
-        ["B000000001"],
-        {
-            "AUDIOBOOKS_BROWSER_PROFILE": "",
-            "AUDIOBOOKS_BROWSER_DOWNLOAD_CMD": str(stub),
-            "BROWSER_MODE": "save",
-            "BROWSER_CALLS": str(tmp_path / "browser-calls.txt"),
-        },
-    )
+@pytest.mark.skipif(_host_sets_profile(), reason="this host's config names a profile")
+def test_downloads_are_off_without_a_configured_profile(tmp_path: Path):
+    proc = run_downloader(tmp_path, ["B000000001"], [], {"AUDIOBOOKS_BROWSER_PROFILE": ""})
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert browser_calls(tmp_path) == []
-    assert state(tmp_path)["B000000001"][3] == "LicenseDenied"
-
-
-def test_route_is_off_when_the_profile_directory_is_missing(tmp_path: Path):
-    proc = run_with_browser(tmp_path, ["B000000001"], ["B000000001"], "save", profile=False)
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert browser_calls(tmp_path) == []
-
-
-def test_title_starting_with_a_dash_reaches_the_helper_as_a_title(tmp_path: Path):
-    # the real helper, so its argument parsing is what is tested; no Chromium
-    # at the configured path makes it answer "unavailable" before any browser
-    (tmp_path / "profile").mkdir()
-    proc = run_downloader(
-        tmp_path,
-        ["B000000001"],
-        ["B000000001"],
-        {
-            "AUDIOBOOKS_BROWSER_PROFILE": str(tmp_path / "profile"),
-            "AUDIOBOOKS_BROWSER_DOWNLOAD_CMD": "",
-            "AUDIOBOOKS_AUDIBLE_VENV": str(Path(sys.executable).parent.parent),
-            "AUDIOBOOKS_BROWSER_CHROMIUM": str(tmp_path / "no-chromium"),
-            "STUB_TITLE": "-Foo",
-        },
-    )
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert "Browser route unavailable: unavailable: no Chromium" in log(tmp_path)
-    assert "rc=2" not in log(tmp_path)
+    assert calls(tmp_path) == []
