@@ -171,6 +171,30 @@ def test_a_library_page_that_does_not_read_is_an_error_not_a_short_list(content)
         load_helper().collect_library(pages(*content))
 
 
+class FakePage:
+    """A library page that shows no titles and ends up at ``final_url``."""
+
+    def __init__(self, final_url: str) -> None:
+        self.url = ""
+        self.final_url = final_url
+
+    def goto(self, url: str, **_kw) -> None:
+        self.url = url
+
+    def wait_for_selector(self, *_a, **_kw) -> None:
+        self.url = self.final_url
+        raise TimeoutError("no titles")
+
+
+def test_a_library_page_that_moves_on_to_sign_in_is_a_sign_out():
+    # 2026-12-28: signed out, the library page loads first and redirects after
+    helper = load_helper()
+    with pytest.raises(helper.SignInNeeded):
+        helper.read_library_page(FakePage("https://www.amazon.com/ap/signin?x=1"), 1)
+    with pytest.raises(TimeoutError):
+        helper.read_library_page(FakePage("https://www.audible.com/library/titles"), 1)
+
+
 def test_a_library_that_never_ends_is_an_error():
     with pytest.raises(ValueError, match="did not end"):
         load_helper().collect_library(lambda n: rows(f"B{n:09d}"))

@@ -135,6 +135,27 @@ class SignInNeeded(Exception):
     """The profile was sent to a sign-in, verification or other foreign page."""
 
 
+def read_library_page(page, number: int) -> list[dict]:
+    """The rows of one library page; ``SignInNeeded`` when it leads elsewhere."""
+
+    def check_place() -> None:
+        parts = urllib.parse.urlsplit(page.url)
+        if parts.hostname != "www.audible.com" or not parts.path.startswith("/library"):
+            raise SignInNeeded(f"{parts.hostname or '?'}{parts.path}")
+
+    page.goto(
+        LIBRARY_URL.format(page=number), wait_until="domcontentloaded", timeout=START_TIMEOUT_MS
+    )
+    check_place()
+    try:
+        page.wait_for_selector(ROW, state="attached", timeout=START_TIMEOUT_MS)
+    except Exception:
+        # signed out, the library page can load first and redirect afterwards
+        check_place()
+        raise
+    return page.evaluate(ROWS_JS)
+
+
 def list_library(profile: Path, out: Path, chromium: str) -> int:
     try:
         from playwright.sync_api import sync_playwright
@@ -149,19 +170,7 @@ def list_library(profile: Path, out: Path, chromium: str) -> int:
         try:
             page = ctx.new_page()
 
-            def fetch_page(number: int) -> list[dict]:
-                page.goto(
-                    LIBRARY_URL.format(page=number),
-                    wait_until="domcontentloaded",
-                    timeout=START_TIMEOUT_MS,
-                )
-                parts = urllib.parse.urlsplit(page.url)
-                if parts.hostname != "www.audible.com" or not parts.path.startswith("/library"):
-                    raise SignInNeeded(f"{parts.hostname or '?'}{parts.path}")
-                page.wait_for_selector(ROW, state="attached", timeout=START_TIMEOUT_MS)
-                return page.evaluate(ROWS_JS)
-
-            items = collect_library(fetch_page)
+            items = collect_library(lambda number: read_library_page(page, number))
         except SignInNeeded as exc:
             print(f"signin: library page sent to {exc}")
             return EXIT_SIGNIN
