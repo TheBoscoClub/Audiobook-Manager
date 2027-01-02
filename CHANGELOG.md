@@ -377,6 +377,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Pillow 13.1.0** — fixes CVE-2026-137940 (bd `Audiobook-Manager-ur75.8`)
 - **The config loader no longer exports loader and shell-hook variables** — `lib/audiobook-config.sh` exported any
   identifier key from a config file into the root processes that source it; it now ignores `LD_*`, `BASH_ENV`, `ENV`,
   `PATH`, `HOME`, `PYTHON*`, `PERL5*`, `NODE_OPTIONS`, `TMPDIR` and similar keys with one warning line (none at login)

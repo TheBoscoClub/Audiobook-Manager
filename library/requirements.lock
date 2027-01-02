@@ -37,7 +37,7 @@ msgpack==1.2.3
 multidict==7.1.0
 mutagen==1.48.1
 packaging==26.3
-pillow==13.0.0
+pillow==13.1.0
 propcache==0.5.4
 pyasn1==0.6.4
 pyasn1-modules==0.4.2
